@@ -1,0 +1,30 @@
+# ==========================================================================
+#  Pieza: DEPLOY  (.github/workflows/deploy.yml)  -> reutilizable
+#  Publica el API .NET y sube el resultado como artefacto.
+#  Ajusta "TAIH_TrabajoSocial.Api" si tu proyecto de arranque se llama distinto.
+# ==========================================================================
+name: TAIH_Almacen_deploy
+
+on:
+  workflow_call:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revision de codigo
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publicar API (.NET)
+        run: dotnet publish ./TAIH_Almacen.Api/TAIH_Almacen.Api.csproj --configuration Release -o ./publish
+
+      - name: Subir artefacto publicado
+        uses: actions/upload-artifact@v4
+        with:
+          name: taih-almacen-publish
+          path: ./publish
