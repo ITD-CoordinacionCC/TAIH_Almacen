@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <ProjectReference Include="../TAIH_Almacen.Api.Presenters/TAIH_Almacen.Api.Presenters.csproj" />
     <ProjectReference Include="../TAIH_Almacen.Api.Infraestructura/TAIH_Almacen.Api.Infraestructura.csproj" />
   </ItemGroup>

@@ -21,7 +21,7 @@ En `Presenters/CasosUso`, cada proceso tiene carpetas de comandos y consultas. E
 
 ### Lectura, escritura e integración
 
-La estructura reserva `PostgreSql/Lectura` para las consultas que admiten desfase y `PostgreSql/Escritura` para comandos y validaciones que requieren el saldo vigente. Las claves previstas en la API son `ConnectionStrings__AlmacenLectura` y `ConnectionStrings__AlmacenEscritura` como variables de entorno. El aprovisionamiento de PostgreSQL y su réplica corresponde a la etapa de persistencia.
+CU-35 consulta la réplica mediante `ConnectionStrings__AlmacenLectura`. Los comandos futuros usarán la principal con `ConnectionStrings__AlmacenEscritura`. Un cambio confirmado en la principal puede tardar en aparecer en la consulta.
 
 Al confirmar un despacho, Surtimiento e Inventario comparten una transacción en la principal para registrar salida, saldo, reserva y evento pendiente. El acuse del área pertenece a un paso posterior. MediatR distribuye solicitudes dentro de Almacén. `Infraestructura/Integraciones` alojará el intercambio con otros módulos.
 
@@ -33,3 +33,28 @@ Desde la raíz, con el SDK .NET 10 instalado:
 dotnet build TAIH_Almacen.sln --configuration Release
 dotnet test TAIH_Almacen.sln --configuration Release
 ```
+
+### CU-35 en desarrollo
+
+Desde PowerShell, con Docker Compose disponible, define tres contraseñas locales diferentes (alfanuméricas para los comandos siguientes). Conserva esos valores si reutilizas los volúmenes. La principal inicializa el esquema y los roles la primera vez. La réplica obtiene una copia física y recibe los cambios por streaming.
+
+```powershell
+$env:ALMACEN_ADMIN_PASSWORD = Read-Host 'Clave local de postgres'
+$env:ALMACEN_LECTOR_PASSWORD = Read-Host 'Clave local de almacen_lector'
+$env:ALMACEN_REPLICA_PASSWORD = Read-Host 'Clave local de replicador'
+docker compose up -d --wait
+$env:ALMACEN_TEST_ESCRITURA = "Host=127.0.0.1;Port=55432;Database=almacen;Username=postgres;Password=$env:ALMACEN_ADMIN_PASSWORD"
+$env:ALMACEN_TEST_LECTURA = "Host=127.0.0.1;Port=55433;Database=almacen;Username=almacen_lector;Password=$env:ALMACEN_LECTOR_PASSWORD"
+$env:ConnectionStrings__AlmacenLectura = $env:ALMACEN_TEST_LECTURA
+dotnet test TAIH_Almacen.sln -c Release
+```
+
+La prueba de integración requiere ambas variables `ALMACEN_TEST_*`. Comprueba el modo de recuperación de la réplica, inserta saldos de prueba en dos almacenes de la principal y llama al endpoint HTTP con un JWT de prueba. Verifica la autorización, el aislamiento por almacén y las 70 unidades libres de 95 físicas, 20 reservadas y 5 no surtibles. Al terminar elimina sus filas. Para detener las instancias y conservar los datos, usa `docker compose down`.
+
+`GET /api/inventario?unidad=U1&almacen=A` requiere unidad y almacén. Admite filtros por `clave`, `lote`, `ubicacion` y `estado` (Libre, Reservado o NoSurtible). El estado selecciona saldos con unidades en esa condición. Cada fila devuelve el saldo completo de esa ubicación y lote. Un artículo sin control de lote devuelve `lote: null`. Una búsqueda sin coincidencias devuelve una lista vacía.
+
+La API requiere un JWT Bearer válido con el claim `permiso=almacen.inventario.leer`. Para conectarla a Seguridad, configura `Authentication__Schemes__Bearer__Authority` y `Authentication__Schemes__Bearer__ValidAudiences__0` con el emisor y la audiencia acordados con ese equipo. La llave efímera del proyecto de pruebas solo existe dentro del proceso de pruebas.
+
+### Revisión de los cambios
+
+Para cada PR a `develop`, identifica el CU, su criterio de aceptación y la prueba que lo cubre. El workflow compila en Release y el trabajo de pruebas levanta la principal y la réplica. Un compañero puede revisar el recorrido desde el controlador, pasando por MediatR, hasta la consulta parametrizada. La rúbrica docente determina los criterios adicionales de auditoría.

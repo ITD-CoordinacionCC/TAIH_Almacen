@@ -1,0 +1,42 @@
+# ==========================================================================
+#  Pieza: TEST  (.github/workflows/test.yml)  -> reutilizable
+#  Corre las pruebas con cobertura sobre la solucion .NET.
+# ==========================================================================
+name: TAIH_Almacen_test
+
+on:
+  workflow_call:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revision de codigo
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Preparar credenciales efímeras de prueba
+        shell: bash
+        run: |
+          for nombre in ADMIN LECTOR REPLICA; do
+            valor=$(openssl rand -hex 24)
+            echo "::add-mask::$valor"
+            echo "ALMACEN_${nombre}_PASSWORD=$valor" >> "$GITHUB_ENV"
+          done
+
+      - name: Iniciar PostgreSQL principal y réplica
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Ejecutar pruebas con cobertura de codigo
+        env:
+          ALMACEN_TEST_ESCRITURA: Host=127.0.0.1;Port=55432;Database=almacen;Username=postgres;Password=${{ env.ALMACEN_ADMIN_PASSWORD }}
+          ALMACEN_TEST_LECTURA: Host=127.0.0.1;Port=55433;Database=almacen;Username=almacen_lector;Password=${{ env.ALMACEN_LECTOR_PASSWORD }}
+        run: dotnet test ./TAIH_Almacen.sln --configuration Release --collect:"XPlat Code Coverage"
+
+      - name: Detener la infraestructura de prueba
+        if: always() && env.ALMACEN_ADMIN_PASSWORD != ''
+        run: docker compose down -v
