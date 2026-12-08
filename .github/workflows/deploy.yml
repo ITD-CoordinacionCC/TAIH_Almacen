@@ -1,7 +1,7 @@
 # ==========================================================================
 #  Pieza: DEPLOY  (.github/workflows/deploy.yml)  -> reutilizable
 #  Publica el API .NET y sube el resultado como artefacto.
-#  Ajusta "TAIH_TrabajoSocial.Api" si tu proyecto de arranque se llama distinto.
+#  Ajusta "TAIH_Almacen.Api" si tu proyecto de arranque se llama distinto.
 # ==========================================================================
 name: TAIH_Almacen_deploy
 
