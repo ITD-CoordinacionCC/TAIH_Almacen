@@ -4,6 +4,7 @@ using TAIH_Almacen.Api.Presenters;
 using Npgsql;
 using TAIH_Almacen.Api.Infraestructura.PostgreSql.Lectura;
 using TAIH_Almacen.Api.Presenters.CasosUso.Inventario.Consultas;
+using TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Comandos;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
@@ -15,6 +16,8 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarUbicaciones",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.ubicaciones.gestionar"));
 builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarRecepcion",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.recepcion.gestionar"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarSolicitudes",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.crear"));
 builder.Services.AddSingleton(_ =>
 {
     var conexion = builder.Configuration.GetConnectionString("AlmacenLectura");
@@ -37,6 +40,8 @@ builder.Services.AddScoped<IEscrituraUbicaciones>(sp =>
 
 builder.Services.AddScoped<IEscrituraEntregasPrevistas>(sp =>
     new EscrituraEntregasPrevistas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IRegistroSolicitudesInsumos>(sp =>
+    new RegistroSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
 var app = builder.Build();
 app.UseAuthentication();
