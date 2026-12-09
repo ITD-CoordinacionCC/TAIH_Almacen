@@ -1,0 +1,50 @@
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+using TAIH_Almacen.Api.Presenters.CasosUso.Inventario.Comandos;
+
+namespace TAIH_Almacen.Api.Infraestructura.PostgreSql.Escritura;
+
+public sealed class EscrituraRecepciones(NpgsqlDataSource principal) : IEscrituraRecepciones
+{
+    public async Task<Guid> Registrar(RegistrarRecepcion comando, CancellationToken cancelacion)
+    {
+        await using var sql = principal.CreateCommand("SELECT almacen.registrar_recepcion(@id,@folio,@proveedor,@documento,@orden,@entrega,@usuario,@partidas)");
+        sql.Parameters.AddWithValue("id", comando.Id);
+        sql.Parameters.AddWithValue("folio", comando.Folio);
+        sql.Parameters.AddWithValue("proveedor", comando.ProveedorId);
+        sql.Parameters.AddWithValue("documento", comando.Documento);
+        sql.Parameters.AddWithValue("orden", NpgsqlDbType.Text, (object?)comando.Orden ?? DBNull.Value);
+        sql.Parameters.AddWithValue("entrega", NpgsqlDbType.Uuid, (object?)comando.EntregaId ?? DBNull.Value);
+        sql.Parameters.AddWithValue("usuario", comando.UsuarioId);
+        sql.Parameters.AddWithValue("partidas", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(comando.Partidas, JsonSerializerOptions.Web));
+        return (Guid)(await sql.ExecuteScalarAsync(cancelacion))!;
+    }
+    public async Task Dictaminar(RegistrarDictamen comando, CancellationToken cancelacion)
+    {
+        await using var sql = principal.CreateCommand("SELECT almacen.registrar_dictamen(@recepcion,@detalle,@usuario,@resultado,@observacion,@evidencia)");
+        sql.Parameters.AddWithValue("recepcion", comando.RecepcionId);
+        sql.Parameters.AddWithValue("detalle", comando.DetalleId);
+        sql.Parameters.AddWithValue("usuario", comando.UsuarioId);
+        sql.Parameters.AddWithValue("resultado", comando.Resultado);
+        sql.Parameters.AddWithValue("observacion", NpgsqlDbType.Text, (object?)comando.Observacion ?? DBNull.Value);
+        sql.Parameters.AddWithValue("evidencia", NpgsqlDbType.Text, (object?)comando.Evidencia ?? DBNull.Value);
+        await sql.ExecuteNonQueryAsync(cancelacion);
+    }
+    public async Task Validar(ValidarRecepcion comando, CancellationToken cancelacion)
+    {
+        await using var sql = principal.CreateCommand("SELECT almacen.validar_recepcion(@recepcion, @usuario, @partidas)");
+        sql.Parameters.AddWithValue("recepcion", comando.RecepcionId);
+        sql.Parameters.AddWithValue("usuario", comando.UsuarioId);
+        sql.Parameters.AddWithValue("partidas", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(comando.Partidas, JsonSerializerOptions.Web));
+        await sql.ExecuteNonQueryAsync(cancelacion);
+    }
+    public async Task<Guid> Confirmar(ConfirmarRecepcion comando, CancellationToken cancelacion)
+    {
+        await using var sql = principal.CreateCommand("SELECT almacen.confirmar_recepcion(@recepcion, @operacion, @usuario)");
+        sql.Parameters.AddWithValue("recepcion", comando.RecepcionId);
+        sql.Parameters.AddWithValue("operacion", comando.OperacionId);
+        sql.Parameters.AddWithValue("usuario", comando.UsuarioId);
+        return (Guid)(await sql.ExecuteScalarAsync(cancelacion))!;
+    }
+}

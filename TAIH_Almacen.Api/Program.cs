@@ -25,6 +25,7 @@ builder.Services.AddSingleton(_ =>
 builder.Services.AddScoped<ILecturaInventario, LecturaInventario>();
 builder.Services.AddScoped<ILecturaUbicaciones, LecturaUbicaciones>();
 builder.Services.AddScoped<ILecturaEntregasPrevistas, LecturaEntregasPrevistas>();
+builder.Services.AddScoped<ILecturaRecepciones, LecturaRecepciones>();
 builder.Services.AddKeyedSingleton<NpgsqlDataSource>("principal", (sp, key) =>
 {
     var conexion = builder.Configuration.GetConnectionString("AlmacenEscritura");
@@ -34,6 +35,9 @@ builder.Services.AddKeyedSingleton<NpgsqlDataSource>("principal", (sp, key) =>
 });
 builder.Services.AddScoped<IEscrituraUbicaciones>(sp =>
     new EscrituraUbicaciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
+builder.Services.AddScoped<IEscrituraRecepciones>(sp =>
+    new EscrituraRecepciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
 builder.Services.AddScoped<IEscrituraEntregasPrevistas>(sp =>
     new EscrituraEntregasPrevistas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));

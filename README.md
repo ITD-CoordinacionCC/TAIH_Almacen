@@ -58,3 +58,17 @@ La API requiere un JWT Bearer válido con el claim `permiso=almacen.inventario.l
 ### Revisión de los cambios
 
 Para cada PR a `develop`, identifica el CU, su criterio de aceptación y la prueba que lo cubre. El workflow compila en Release y el trabajo de pruebas levanta la principal y la réplica. Un compañero puede revisar el recorrido desde el controlador, pasando por MediatR, hasta la consulta parametrizada. La rúbrica docente determina los criterios adicionales de auditoría.
+
+### Tablas y permisos de CU-03
+
+En un volumen nuevo, Compose ejecuta `002_entregas_previstas.sql` despues de crear
+el rol lector y aplica `infra/postgres/permisos_entregas_previstas.sql`. La
+migracion incorpora los catalogos necesarios y las tablas de entregas previstas;
+no modifica la tabla de existencias de CU-35. Los cambios llegan a la replica.
+
+Los scripts de inicializacion no se ejecutan de nuevo sobre volumenes existentes.
+En una base existente, primero debe comprobarse que no existan las tablas de la
+migracion ni datos que deban conciliarse. Despues un administrador puede aplicar,
+en orden, la migracion y el script de permisos en la principal. No elimines los
+volumenes para actualizar una base con datos. Este esquema todavia no integra las
+existencias de CU-35 con el modelo de inventario del SQL v2.

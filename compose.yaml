@@ -13,6 +13,8 @@ services:
       - principal:/var/lib/postgresql/data
       - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/001_existencia.sql:/docker-entrypoint-initdb.d/01-existencia.sql:ro
       - ./infra/postgres/inicializar.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/002_entregas_previstas.sql:/docker-entrypoint-initdb.d/03-entregas-previstas.sql:ro
+      - ./infra/postgres/permisos_entregas_previstas.sql:/docker-entrypoint-initdb.d/04-permisos-entregas.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d almacen"]
       interval: 3s
