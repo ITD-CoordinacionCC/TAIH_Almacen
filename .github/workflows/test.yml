@@ -33,8 +33,8 @@ jobs:
 
       - name: Ejecutar pruebas con cobertura de codigo
         env:
-          ALMACEN_TEST_ESCRITURA: Host=127.0.0.1;Port=55432;Database=almacen;Username=postgres;Password=${{ env.ALMACEN_ADMIN_PASSWORD }}
-          ALMACEN_TEST_LECTURA: Host=127.0.0.1;Port=55433;Database=almacen;Username=almacen_lector;Password=${{ env.ALMACEN_LECTOR_PASSWORD }}
+          ALMACEN_TEST_ESCRITURA: Host=127.0.0.1;Port=55432;Database=hsp_almacen;Username=postgres;Password=${{ env.ALMACEN_ADMIN_PASSWORD }}
+          ALMACEN_TEST_LECTURA: Host=127.0.0.1;Port=55433;Database=hsp_almacen;Username=almacen_lector;Password=${{ env.ALMACEN_LECTOR_PASSWORD }}
         run: dotnet test ./TAIH_Almacen.sln --configuration Release --collect:"XPlat Code Coverage"
 
       - name: Detener la infraestructura de prueba

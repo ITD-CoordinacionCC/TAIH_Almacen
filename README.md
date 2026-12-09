@@ -36,22 +36,22 @@ dotnet test TAIH_Almacen.sln --configuration Release
 
 ### CU-35 en desarrollo
 
-Desde PowerShell, con Docker Compose disponible, define tres contraseñas locales diferentes (alfanuméricas para los comandos siguientes). Conserva esos valores si reutilizas los volúmenes. La principal inicializa el esquema y los roles la primera vez. La réplica obtiene una copia física y recibe los cambios por streaming.
+Desde PowerShell, con Docker Compose disponible, define tres contraseñas locales diferentes (alfanuméricas para los comandos siguientes). Conserva esos valores si reutilizas los volúmenes. En volúmenes nuevos, la principal ejecuta el SQL de equipo `Almacen_Hospitalario_v2.sql`, que crea `hsp_almacen`, y después los roles locales. Los volúmenes v2 son independientes de los anteriores. Si ya tienes la v2, concede en la principal permisos de lectura sobre la vista, artículo, lote, ubicación, entrega_prevista y entrega_prevista_detalle, además de uso del esquema; apunta la conexión de lectura de la API a la réplica; el script de creación se usa solo para bases nuevas. La réplica obtiene una copia física y recibe los cambios por streaming.
 
 ```powershell
 $env:ALMACEN_ADMIN_PASSWORD = Read-Host 'Clave local de postgres'
 $env:ALMACEN_LECTOR_PASSWORD = Read-Host 'Clave local de almacen_lector'
 $env:ALMACEN_REPLICA_PASSWORD = Read-Host 'Clave local de replicador'
 docker compose up -d --wait
-$env:ALMACEN_TEST_ESCRITURA = "Host=127.0.0.1;Port=55432;Database=almacen;Username=postgres;Password=$env:ALMACEN_ADMIN_PASSWORD"
-$env:ALMACEN_TEST_LECTURA = "Host=127.0.0.1;Port=55433;Database=almacen;Username=almacen_lector;Password=$env:ALMACEN_LECTOR_PASSWORD"
+$env:ALMACEN_TEST_ESCRITURA = "Host=127.0.0.1;Port=55432;Database=hsp_almacen;Username=postgres;Password=$env:ALMACEN_ADMIN_PASSWORD"
+$env:ALMACEN_TEST_LECTURA = "Host=127.0.0.1;Port=55433;Database=hsp_almacen;Username=almacen_lector;Password=$env:ALMACEN_LECTOR_PASSWORD"
 $env:ConnectionStrings__AlmacenLectura = $env:ALMACEN_TEST_LECTURA
 dotnet test TAIH_Almacen.sln -c Release
 ```
 
 La prueba de integración requiere ambas variables `ALMACEN_TEST_*`. Comprueba el modo de recuperación de la réplica, inserta saldos de prueba en dos almacenes de la principal y llama al endpoint HTTP con un JWT de prueba. Verifica la autorización, el aislamiento por almacén y las 70 unidades libres de 95 físicas, 20 reservadas y 5 no surtibles. Al terminar elimina sus filas. Para detener las instancias y conservar los datos, usa `docker compose down`.
 
-`GET /api/inventario?unidad=U1&almacen=A` requiere unidad y almacén. Admite filtros por `clave`, `lote`, `ubicacion` y `estado` (Libre, Reservado o NoSurtible). El estado selecciona saldos con unidades en esa condición. Cada fila devuelve el saldo completo de esa ubicación y lote. Un artículo sin control de lote devuelve `lote: null`. Una búsqueda sin coincidencias devuelve una lista vacía.
+`GET /api/inventario?almacen=CENTRAL` consulta el almacén CENTRAL o SUBALMACEN de la base conectada. La v2 no identifica la unidad médica por fila. La ubicación se filtra por clave. Admite filtros por `clave`, `lote`, `ubicacion` y `estado` (Libre, Reservado o NoSurtible). El estado selecciona saldos con unidades en esa condición. La vista oficial determina el saldo libre, incluida la caducidad. La cantidad no surtible corresponde al físico que queda después de descontar reservado y disponible. El campo cuarentena informa el subconjunto retenido. Cada fila devuelve el saldo completo de esa ubicación y lote. Un artículo sin control de lote devuelve `lote: null`. Una búsqueda sin coincidencias devuelve una lista vacía.
 
 La API requiere un JWT Bearer válido con el claim `permiso=almacen.inventario.leer`. Para conectarla a Seguridad, configura `Authentication__Schemes__Bearer__Authority` y `Authentication__Schemes__Bearer__ValidAudiences__0` con el emisor y la audiencia acordados con ese equipo. La llave efímera del proyecto de pruebas solo existe dentro del proceso de pruebas.
 

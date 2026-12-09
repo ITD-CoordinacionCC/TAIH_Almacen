@@ -31,7 +31,8 @@ public class InventarioReplicaTests
     {
         string escritura = Environment.GetEnvironmentVariable("ALMACEN_TEST_ESCRITURA")!;
         string lectura = Environment.GetEnvironmentVariable("ALMACEN_TEST_LECTURA")!;
-        var clave = Guid.NewGuid().ToString();
+        var id = Guid.NewGuid();
+        var clave = id.ToString("N")[..18];
         await using var principal = NpgsqlDataSource.Create(escritura);
         await using var replica = NpgsqlDataSource.Create(lectura);
         await using var modo = replica.CreateCommand("SELECT pg_is_in_recovery()");
@@ -49,7 +50,7 @@ public class InventarioReplicaTests
                 }));
         });
         using var cliente = fabrica.CreateClient();
-        string ruta = $"/api/inventario?unidad=TEST&almacen=A&clave={clave}";
+        string ruta = $"/api/inventario?almacen=CENTRAL&clave={clave}";
         Assert.Equal(HttpStatusCode.Unauthorized, (await cliente.GetAsync(ruta)).StatusCode);
         var token = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.inventario.leer")],
             expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
@@ -58,10 +59,24 @@ public class InventarioReplicaTests
         try
         {
             await using var insertar = principal.CreateCommand("""
-                INSERT INTO almacen.existencia (unidad,almacen,clave,ubicacion,fisico,reservado,no_surtible)
-                VALUES ('TEST','A',$1,'A1',95,20,5), ('TEST','B',$1,'B1',50,0,0)
+                INSERT INTO almacen.articulo (id,clave,nombre,categoria_id,unidad_medida)
+                    SELECT @id,@clave,'Prueba CU-35',id,'PZA' FROM almacen.categoria WHERE clave='CURACION';
+                INSERT INTO almacen.ubicacion (clave,almacen) VALUES (@clave,'CENTRAL'),(@clave || '-S','SUBALMACEN');
+                INSERT INTO almacen.existencia (id,articulo_id,ubicacion_id,cantidad)
+                    SELECT @id,@id,id,95 FROM almacen.ubicacion WHERE clave=@clave;
+                INSERT INTO almacen.existencia (articulo_id,ubicacion_id,cantidad)
+                    SELECT @id,id,50 FROM almacen.ubicacion WHERE clave=@clave || '-S';
+                INSERT INTO almacen.requisicion_interna (id,folio,area_solicitante_id,modulo_origen,solicitado_por)
+                    VALUES (@id,@clave,@id,'ALM',@id);
+                INSERT INTO almacen.requisicion_detalle (id,requisicion_id,articulo_id,cantidad_solicitada)
+                    VALUES (@id,@id,@id,20);
+                INSERT INTO almacen.reserva_inventario (requisicion_detalle_id,existencia_id,cantidad,creado_por)
+                    VALUES (@id,@id,20,@id);
+                INSERT INTO almacen.cuarentena (existencia_id,cantidad,motivo,registrado_por)
+                    VALUES (@id,5,'Prueba CU-35',@id);
                 """);
-            insertar.Parameters.Add(new NpgsqlParameter { Value = clave });
+            insertar.Parameters.AddWithValue("id", id);
+            insertar.Parameters.AddWithValue("clave", clave);
             await insertar.ExecuteNonQueryAsync();
             using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             Existencia[] saldos;
@@ -72,13 +87,38 @@ public class InventarioReplicaTests
             } while (saldos.Length == 0);
             var saldo = Assert.Single(saldos);
             Assert.Null(saldo.Lote);
+            Assert.Equal(95m, saldo.Fisico);
+            Assert.Equal(20m, saldo.Reservado);
+            Assert.Equal(5m, saldo.Cuarentena);
             Assert.Equal(70m, saldo.Libre);
+
+            await using var inactivar = principal.CreateCommand("UPDATE almacen.articulo SET activo = false WHERE id = $1");
+            inactivar.Parameters.Add(new NpgsqlParameter { Value = id });
+            await inactivar.ExecuteNonQueryAsync();
+            do
+            {
+                saldo = Assert.Single((await cliente.GetFromJsonAsync<Existencia[]>(ruta, plazo.Token))!);
+                if (saldo.Libre > 0) await Task.Delay(100, plazo.Token);
+            } while (saldo.Libre > 0);
+            Assert.Equal(0m, saldo.Libre);
+            Assert.Equal(75m, saldo.NoSurtible);
+            Assert.Equal(5m, saldo.Cuarentena);
+            Assert.Empty((await cliente.GetFromJsonAsync<Existencia[]>(ruta + "&estado=Libre"))!);
             Assert.Empty((await cliente.GetFromJsonAsync<Existencia[]>(ruta + "&lote=OTRO"))!);
         }
         finally
         {
-            await using var limpiar = principal.CreateCommand("DELETE FROM almacen.existencia WHERE unidad = 'TEST' AND clave = $1");
-            limpiar.Parameters.Add(new NpgsqlParameter { Value = clave });
+            await using var limpiar = principal.CreateCommand("""
+                DELETE FROM almacen.cuarentena WHERE existencia_id=@id;
+                DELETE FROM almacen.reserva_inventario WHERE existencia_id=@id;
+                DELETE FROM almacen.requisicion_detalle WHERE id=@id;
+                DELETE FROM almacen.requisicion_interna WHERE id=@id;
+                DELETE FROM almacen.existencia WHERE articulo_id=@id;
+                DELETE FROM almacen.articulo WHERE id=@id;
+                DELETE FROM almacen.ubicacion WHERE clave IN (@clave,@clave || '-S');
+                """);
+            limpiar.Parameters.AddWithValue("id", id);
+            limpiar.Parameters.AddWithValue("clave", clave);
             await limpiar.ExecuteNonQueryAsync();
         }
     }
