@@ -18,6 +18,8 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarRecepcion",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.recepcion.gestionar"));
 builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarSolicitudes",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.crear"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("AutorizarSolicitudes",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.autorizar"));
 builder.Services.AddSingleton(_ =>
 {
     var conexion = builder.Configuration.GetConnectionString("AlmacenLectura");
@@ -42,6 +44,8 @@ builder.Services.AddScoped<IEscrituraEntregasPrevistas>(sp =>
     new EscrituraEntregasPrevistas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddScoped<IRegistroSolicitudesInsumos>(sp =>
     new RegistroSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IEvaluacionSolicitudesInsumos>(sp =>
+    new EvaluacionSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
 var app = builder.Build();
 app.UseAuthentication();
