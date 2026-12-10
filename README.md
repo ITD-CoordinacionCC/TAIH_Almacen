@@ -75,3 +75,16 @@ En una base existente, primero debe comprobarse que no existan las tablas de la
 migracion ni datos que deban conciliarse. Despues un administrador puede aplicar,
 en orden, la migracion y el script de permisos en la principal. No elimines los
 volumenes para actualizar una base con datos. CU-35 consulta las existencias del modelo v2. La confirmacion de recepciones requiere ademas la migracion 003, previa revision de los datos existentes.
+
+
+### CU-22: reparto de existencias escasas
+
+La jefatura de Almacén ejecuta el reparto sobre solicitudes aprobadas.
+Primero se atienden las de prioridad URGENTE y después las de prioridad NORMAL.
+Dentro de cada prioridad se atiende primero la solicitud más antigua. Si dos
+solicitudes tienen la misma fecha y hora, el UUID de la solicitud mantiene un
+orden estable.
+
+El reparto registra en bitácora la justificación, las cantidades asignadas y
+los remanentes. Se reserva únicamente el saldo elegible hasta cubrir la
+cantidad autorizada que aún no se ha despachado ni reservado.

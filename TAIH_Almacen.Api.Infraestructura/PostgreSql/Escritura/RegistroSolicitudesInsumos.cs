@@ -51,8 +51,8 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
 
         await using var insertar = new NpgsqlCommand("""
             INSERT INTO almacen.requisicion_interna
-                (folio, area_solicitante_id, modulo_origen, solicitado_por, prioridad)
-            VALUES (@folio, @area, @modulo, @usuario, @prioridad)
+                (folio, area_solicitante_id, modulo_origen, solicitado_por, prioridad, requerida_para)
+            VALUES (@folio, @area, @modulo, @usuario, @prioridad, @fecha)
             ON CONFLICT (folio) DO NOTHING RETURNING id
             """, conexion, transaccion);
         insertar.Parameters.AddWithValue("folio", folio);
@@ -60,6 +60,7 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
         insertar.Parameters.AddWithValue("modulo", solicitud.ModuloOrigen);
         insertar.Parameters.AddWithValue("usuario", solicitud.SolicitadoPor);
         insertar.Parameters.AddWithValue("prioridad", solicitud.Prioridad);
+        AgregarFecha(insertar, solicitud.RequeridaPara);
         var nuevoId = (Guid?)await insertar.ExecuteScalarAsync(cancelacion);
         if (nuevoId is not Guid id)
         {
@@ -85,15 +86,23 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
         return new(EstadoSolicitudInsumos.Creada, id, folio);
     }
 
+    private static void AgregarFecha(NpgsqlCommand comando, DateTimeOffset? fecha)
+    {
+        comando.Parameters.AddWithValue("fecha", NpgsqlTypes.NpgsqlDbType.TimestampTz,
+            (object?)fecha?.UtcDateTime ?? DBNull.Value);
+    }
+
     private static async Task<ResultadoSolicitudInsumos?> BuscarExistente(
         NpgsqlConnection conexion, NpgsqlTransaction transaccion, string folio,
         RecibirSolicitudInsumos solicitud, CancellationToken cancelacion)
     {
         await using var buscar = new NpgsqlCommand("""
-            SELECT id, area_solicitante_id, modulo_origen, solicitado_por, prioridad
+            SELECT id, area_solicitante_id, modulo_origen, solicitado_por, prioridad,
+                   requerida_para IS NOT DISTINCT FROM @fecha
             FROM almacen.requisicion_interna WHERE folio = @folio
             """, conexion, transaccion);
         buscar.Parameters.AddWithValue("folio", folio);
+        AgregarFecha(buscar, solicitud.RequeridaPara);
         Guid id;
         bool igual;
         await using (var filas = await buscar.ExecuteReaderAsync(cancelacion))
@@ -103,7 +112,7 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
             igual = filas.GetGuid(1) == solicitud.AreaSolicitanteId &&
                 filas.GetString(2) == solicitud.ModuloOrigen &&
                 filas.GetGuid(3) == solicitud.SolicitadoPor &&
-                filas.GetString(4) == solicitud.Prioridad;
+                filas.GetString(4) == solicitud.Prioridad && filas.GetBoolean(5);
         }
 
         await using var detalles = new NpgsqlCommand("""

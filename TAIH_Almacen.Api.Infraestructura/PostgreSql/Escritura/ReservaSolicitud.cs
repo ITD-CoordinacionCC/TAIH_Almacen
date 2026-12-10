@@ -25,7 +25,7 @@ public sealed class ReservaSolicitud(NpgsqlDataSource principal) : IReservaSolic
                 return new(null, null, false, []);
             folio = lector.GetString(0);
             fecha = lector.IsDBNull(2) ? null : lector.GetDateTime(2);
-            if (lector.GetString(1) is not ("AUTORIZADA" or "EN_SURTIDO"))
+            if (lector.GetString(1) is not ("AUTORIZADA" or "EN_SURTIDO" or "SURTIDA_PARCIAL"))
                 return new(folio, fecha, false, []);
         }
 
@@ -66,7 +66,7 @@ public sealed class ReservaSolicitud(NpgsqlDataSource principal) : IReservaSolic
                 LEFT JOIN almacen.lote l ON l.id = e.lote_id
                 WHERE e.disponible > 0 AND u.activo AND u.almacen = 'CENTRAL'
                   AND e.id = ANY(@existencias)
-                  AND (l.caducidad IS NULL OR l.caducidad > COALESCE(CAST(@fecha AS date), CURRENT_DATE))
+                  AND (l.caducidad IS NULL OR l.caducidad > COALESCE((@fecha AT TIME ZONE 'America/Mexico_City')::date, CURRENT_DATE))
             ), nuevas AS (
                 INSERT INTO almacen.reserva_inventario
                     (requisicion_detalle_id, existencia_id, cantidad, creado_por)
