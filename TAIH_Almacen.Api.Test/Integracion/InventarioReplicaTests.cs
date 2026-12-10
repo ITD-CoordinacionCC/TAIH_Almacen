@@ -41,7 +41,7 @@ public class InventarioReplicaTests
         using var fabrica = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["ConnectionStrings:AlmacenLectura"] = lectura }));
+                new Dictionary<string, string?> { ["ConnectionStrings:AlmacenLectura"] = lectura, ["Inventario:Modelo"] = "Anterior" }));
             host.ConfigureServices(services => services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
                 "Bearer", options => options.TokenValidationParameters = new TokenValidationParameters
                 {

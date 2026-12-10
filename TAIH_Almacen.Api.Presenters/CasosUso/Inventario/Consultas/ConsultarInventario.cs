@@ -9,10 +9,13 @@ public sealed record ConsultarInventario(string Unidad, string Almacen, string? 
     : IRequest<IReadOnlyList<Existencia>>;
 
 public sealed record Existencia(string Clave, string? Lote, string Ubicacion, decimal Fisico,
-    decimal Reservado, decimal NoSurtible)
+    decimal Reservado, decimal NoSurtible, decimal Retenido = 0)
 {
     public decimal Libre => Fisico - Reservado - NoSurtible;
+    public decimal OtrosNoSurtibles => NoSurtible - Retenido;
 }
+
+public sealed class UnidadInventarioDistintaException : Exception;
 
 public interface ILecturaInventario
 {

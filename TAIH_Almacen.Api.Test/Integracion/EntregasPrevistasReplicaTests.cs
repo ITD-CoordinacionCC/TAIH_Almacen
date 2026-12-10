@@ -38,7 +38,7 @@ public class EntregasPrevistasReplicaTests
         await using var principal = NpgsqlDataSource.Create(escritura);
         await using var replica = NpgsqlDataSource.Create(lectura);
         await using var modo = replica.CreateCommand("SELECT pg_is_in_recovery()");
-        Assert.Equal(true, await modo.ExecuteScalarAsync());
+        Assert.True(await modo.ExecuteScalarAsync() is true);
         var ubicacion = Guid.NewGuid();
         var recepcion = Guid.NewGuid();
         var sinConfirmar = Guid.NewGuid();

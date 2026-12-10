@@ -34,7 +34,10 @@ dotnet build TAIH_Almacen.sln --configuration Release
 dotnet test TAIH_Almacen.sln --configuration Release
 ```
 
-### CU-35 en desarrollo
+### CU-35 con el esquema anterior
+
+Para el entorno v2, usa la guía [Almacén v2](README_Almacen_v2.md).
+La configuración siguiente usa `compose.yaml` y el modelo anterior.
 
 Desde PowerShell, con Docker Compose disponible, define tres contraseñas locales diferentes (alfanuméricas para los comandos siguientes). Conserva esos valores si reutilizas los volúmenes. La principal inicializa el esquema y los roles la primera vez. La réplica obtiene una copia física y recibe los cambios por streaming.
 
@@ -46,6 +49,7 @@ docker compose up -d --wait
 $env:ALMACEN_TEST_ESCRITURA = "Host=127.0.0.1;Port=55432;Database=almacen;Username=postgres;Password=$env:ALMACEN_ADMIN_PASSWORD"
 $env:ALMACEN_TEST_LECTURA = "Host=127.0.0.1;Port=55433;Database=almacen;Username=almacen_lector;Password=$env:ALMACEN_LECTOR_PASSWORD"
 $env:ConnectionStrings__AlmacenLectura = $env:ALMACEN_TEST_LECTURA
+$env:Inventario__Modelo = 'Anterior'
 dotnet test TAIH_Almacen.sln -c Release
 ```
 

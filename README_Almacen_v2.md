@@ -1,7 +1,6 @@
 # Almacén v2 con PostgreSQL principal y réplica
 
-Configuración para desarrollo local. Docker crea dos volúmenes bajo el proyecto
-`taih-almacen-v2`. La primaria inicializa la base `hsp_almacen` y carga el
+Configuración para desarrollo local. Docker crea dos volúmenes bajo el nombre de proyecto de Compose. La primaria inicializa la base `hsp_almacen` y carga el
 esquema v2. La réplica arranca de una copia física de la primaria y recibe sus
 cambios por streaming. El Compose anterior y sus volúmenes se conservan.
 La base nueva comienza con los catálogos iniciales del SQL v2. La incorporación
@@ -9,9 +8,9 @@ de datos anteriores necesita una migración aparte.
 
 ## 1. Arranque
 
-1. Extrae este ZIP en la carpeta de `TAIH_Almacen.sln`. Deja
-   `compose.almacen-v2.yaml` en la raíz e `infra/postgres/v2/` junto a los
-   scripts existentes. Conserva los scripts de Linux con finales de línea LF.
+1. Trabaja desde la carpeta de `TAIH_Almacen.sln`. Mantén
+   `compose.almacen-v2.yaml` e `infra/postgres/v2/` en sus ubicaciones.
+   Conserva los scripts de Linux con finales de línea LF.
 2. Agrega a tu `.env` local los valores de `almacen-v2.env.example`. Si tu
    `.env` ya tiene las contraseñas de administrador, lector y réplica,
    reutilízalas y agrega `ALMACEN_ESCRITOR_PASSWORD`. Evita subir el `.env`
@@ -19,14 +18,18 @@ de datos anteriores necesita una migración aparte.
 3. Ejecuta desde la raíz del repositorio con Docker Desktop iniciado:
 
 ```text
-docker compose -p taih-almacen-v2 -f compose.almacen-v2.yaml up -d
-docker compose -p taih-almacen-v2 -f compose.almacen-v2.yaml ps
+docker compose -f compose.almacen-v2.yaml up -d
+docker compose -f compose.almacen-v2.yaml ps
 ```
+
+Usa siempre el mismo nombre de proyecto de Compose para reutilizar los volúmenes.
+No alternes `compose.yaml` y `compose.almacen-v2.yaml` en el mismo proyecto
+sin revisar antes sus servicios y puertos. No uses `down -v` si necesitas conservar datos.
 
 Espera que ambos servicios aparezcan como saludables. Si falla alguno, revisa:
 
 ```text
-docker compose -p taih-almacen-v2 -f compose.almacen-v2.yaml logs --tail 60 principal replica
+docker compose -f compose.almacen-v2.yaml logs --tail 60 principal replica
 ```
 
 Si el puerto local está ocupado, usa `ALMACEN_PUERTO_PRIMARIA` o
@@ -58,13 +61,13 @@ primaria. La réplica puede tardar en reflejar una escritura.
 Inserta una categoría de prueba en la primaria usando la contraseña del escritor.
 
 ```text
-docker compose -p taih-almacen-v2 -f compose.almacen-v2.yaml exec principal psql -h 127.0.0.1 -U almacen_escritor -d hsp_almacen -W -v ON_ERROR_STOP=1 -c "SELECT pg_is_in_recovery() AS es_replica; INSERT INTO almacen.categoria (clave, nombre) VALUES ('PRUEBA_CQRS', 'Prueba de replicacion CQRS') ON CONFLICT (clave) DO NOTHING;"
+docker compose -f compose.almacen-v2.yaml exec principal psql -h 127.0.0.1 -U almacen_escritor -d hsp_almacen -W -v ON_ERROR_STOP=1 -c "SELECT pg_is_in_recovery() AS es_replica; INSERT INTO almacen.categoria (clave, nombre) VALUES ('PRUEBA_CQRS', 'Prueba de replicacion CQRS') ON CONFLICT (clave) DO NOTHING;"
 ```
 
 Después comprueba que la fila llegó a la réplica usando la contraseña del lector.
 
 ```text
-docker compose -p taih-almacen-v2 -f compose.almacen-v2.yaml exec replica psql -h 127.0.0.1 -U almacen_lector -d hsp_almacen -W -v ON_ERROR_STOP=1 -c "SELECT pg_is_in_recovery() AS es_replica, current_user; SELECT clave FROM almacen.categoria WHERE clave = 'PRUEBA_CQRS';"
+docker compose -f compose.almacen-v2.yaml exec replica psql -h 127.0.0.1 -U almacen_lector -d hsp_almacen -W -v ON_ERROR_STOP=1 -c "SELECT pg_is_in_recovery() AS es_replica, current_user; SELECT clave FROM almacen.categoria WHERE clave = 'PRUEBA_CQRS';"
 ```
 
 Espera `f` en la primaria y `t` en la réplica, con la fila `PRUEBA_CQRS`.
@@ -84,3 +87,22 @@ Si la fila aún no aparece, repite la consulta tras unos segundos.
 - Luego prueba alta y consulta del CU-03. El esquema incluye tablas,
   restricciones y los permisos necesarios para este flujo. El código de la
   API debe implementar el registro y el comportamiento ante reintentos.
+
+## CU-35 con inventario v2
+
+La API usa el modelo `V2` por defecto para CU-35. Cada base v2 corresponde
+a una sola unidad medica; antes de iniciar la API, configura
+`Inventario__UnidadMedica` con la clave real de esa unidad. La consulta exige
+la misma clave en el parametro `unidad` y rechaza otra unidad. No compartir
+una base entre unidades bajo esta configuracion.
+
+La consulta lee `v_existencia_disponible` en la replica. `fisico` es el saldo
+de la ubicacion, `reservado` es la reserva activa, `retenido` es la cuarentena
+no resuelta y `noSurtible` incluye la retencion y otros bloqueos, como
+articulos inactivos o lotes vencidos. `otrosNoSurtibles` excluye la retencion.
+El estado filtra por cada componente positivo y `libre` coincide con la vista.
+Los cambios de la principal pueden tardar en llegar a la replica.
+
+Para el entorno antiguo de pruebas, configura `Inventario__Modelo=Anterior`;
+ese modo requiere su esquema anterior y no debe apuntar a la base v2. La
+configuracion de unidad no modifica la base de datos.

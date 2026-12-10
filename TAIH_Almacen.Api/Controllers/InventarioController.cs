@@ -18,6 +18,7 @@ public sealed class InventarioController(ISender mediador) : ControllerBase
         [FromQuery] EstadoExistencia? estado, CancellationToken cancelacion)
     {
         var consulta = new ConsultarInventario(unidad, almacen, clave, lote, ubicacion, estado);
-        return Ok(await mediador.Send(consulta, cancelacion));
+        try { return Ok(await mediador.Send(consulta, cancelacion)); }
+        catch (UnidadInventarioDistintaException) { return BadRequest("La unidad no corresponde a esta base de inventario."); }
     }
 }

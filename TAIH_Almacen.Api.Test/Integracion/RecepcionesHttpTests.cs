@@ -62,7 +62,7 @@ public sealed class RecepcionesHttpTests
         using var fabrica = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-            { ["ConnectionStrings:AlmacenLectura"] = lector, ["ConnectionStrings:AlmacenEscritura"] = escritor }));
+            { ["ConnectionStrings:AlmacenLectura"] = lector, ["ConnectionStrings:AlmacenEscritura"] = escritor, ["Inventario:Modelo"] = "V2", ["Inventario:UnidadMedica"] = "UNIDAD-PRUEBA" }));
             host.ConfigureServices(services => services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
                 "Bearer", options => options.TokenValidationParameters = new TokenValidationParameters
                 { ValidIssuer = "prueba", ValidAudience = "almacen", IssuerSigningKey = llave }));
@@ -75,7 +75,7 @@ public sealed class RecepcionesHttpTests
             expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
         cliente.DefaultRequestHeaders.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(sinIdentidad));
         Assert.Equal(HttpStatusCode.Forbidden, (await cliente.PostAsJsonAsync(ruta + "/validacion", valida)).StatusCode);
-        var jwt = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.recepcion.gestionar"), new Claim(JwtRegisteredClaimNames.Sub, usuario.ToString())],
+        var jwt = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.recepcion.gestionar"), new Claim("permiso", "almacen.inventario.leer"), new Claim(JwtRegisteredClaimNames.Sub, usuario.ToString())],
             expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
         cliente.DefaultRequestHeaders.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(jwt));
         var incorrecta = valida with { Partidas = [new(detalle, 95, 4, 0, "Rechazadas", "Separadas")] };
@@ -182,6 +182,13 @@ public sealed class RecepcionesHttpTests
         Assert.Equal(5m, vistaPartida.Rechazada); Assert.Equal(0m, vistaPartida.Retenida);
         Assert.Equal("Rechazadas", vistaPartida.Motivo); Assert.Equal("Separadas", vistaPartida.Disposicion);
         Assert.Equal("EVIDENCIA-TEST", vistaPartida.DictamenEvidencia);
+        Existencia[] inventario;
+        do
+        {
+            inventario = (await cliente.GetFromJsonAsync<Existencia[]>($"/api/inventario?unidad=UNIDAD-PRUEBA&almacen=CENTRAL&clave={sufijo[..30]}", plazoLectura.Token))!;
+            if (inventario.Length == 0 || inventario[0].Fisico != 200m) await Task.Delay(100, plazoLectura.Token);
+        } while (inventario.Length == 0 || inventario[0].Fisico != 200m);
+        Assert.Equal(200m, Assert.Single(inventario).Libre);
 
         // Una recepcion completamente retenida sigue en verificacion, no rechazada.
         var retenida = Guid.NewGuid(); var detalleRetenido = Guid.NewGuid();

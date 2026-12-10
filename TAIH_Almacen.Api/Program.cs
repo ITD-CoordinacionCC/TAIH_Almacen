@@ -22,7 +22,18 @@ builder.Services.AddSingleton(_ =>
         throw new InvalidOperationException("Configura la conexión AlmacenLectura.");
     return NpgsqlDataSource.Create(conexion);
 });
-builder.Services.AddScoped<ILecturaInventario, LecturaInventario>();
+builder.Services.AddScoped<ILecturaInventario>(sp =>
+{
+    var modelo = builder.Configuration["Inventario:Modelo"] ?? "V2";
+    var replica = sp.GetRequiredService<NpgsqlDataSource>();
+    if (string.Equals(modelo, "Anterior", StringComparison.OrdinalIgnoreCase)) return new LecturaInventario(replica);
+    if (!string.Equals(modelo, "V2", StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException("Modelo de inventario no reconocido.");
+    var unidad = builder.Configuration["Inventario:UnidadMedica"];
+    if (string.IsNullOrWhiteSpace(unidad))
+        throw new InvalidOperationException("Configura Inventario:UnidadMedica para la base v2.");
+    return new LecturaInventarioV2(replica, unidad);
+});
 builder.Services.AddScoped<ILecturaUbicaciones, LecturaUbicaciones>();
 builder.Services.AddScoped<ILecturaEntregasPrevistas, LecturaEntregasPrevistas>();
 builder.Services.AddScoped<ILecturaRecepciones, LecturaRecepciones>();
