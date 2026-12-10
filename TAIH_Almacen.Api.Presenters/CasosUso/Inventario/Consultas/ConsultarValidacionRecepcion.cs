@@ -15,5 +15,6 @@ public interface ILecturaRecepciones
 }
 public sealed class ConsultarValidacionRecepcionHandler(ILecturaRecepciones recepciones) : IRequestHandler<ConsultarValidacionRecepcion, ValidacionRecepcion?>
 {
-    public Task<ValidacionRecepcion?> Handle(ConsultarValidacionRecepcion consulta, CancellationToken cancelacion) => recepciones.Consultar(consulta, cancelacion);
+    public Task<ValidacionRecepcion?> Handle(ConsultarValidacionRecepcion request, CancellationToken cancellationToken)
+        => recepciones.Consultar(request, cancellationToken);
 }

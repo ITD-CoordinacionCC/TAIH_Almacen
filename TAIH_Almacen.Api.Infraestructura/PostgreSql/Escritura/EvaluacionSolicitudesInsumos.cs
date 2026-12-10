@@ -102,11 +102,9 @@ public sealed class EvaluacionSolicitudesInsumos(NpgsqlDataSource principal) : I
             await actualizar.ExecuteNonQueryAsync(cancelacion);
         }
         await using (var bitacora = new NpgsqlCommand("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@usuario, @accion, 'REQUISICION', @id, @detalle)
+            SELECT almacen.auditar_evaluacion(@id,@accion,@detalle)
             """, conexion, transaccion))
         {
-            bitacora.Parameters.AddWithValue("usuario", comando.ResueltoPor);
             bitacora.Parameters.AddWithValue("accion", accion);
             bitacora.Parameters.AddWithValue("id", comando.SolicitudId);
             bitacora.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb,

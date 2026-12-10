@@ -10,5 +10,6 @@ public interface ILecturaUbicaciones
 }
 public sealed class ConsultarUbicacionesHandler(ILecturaUbicaciones ubicaciones) : IRequestHandler<ConsultarUbicaciones, IReadOnlyList<Ubicacion>>
 {
-    public Task<IReadOnlyList<Ubicacion>> Handle(ConsultarUbicaciones consulta, CancellationToken cancelacion) => ubicaciones.Consultar(consulta, cancelacion);
+    public Task<IReadOnlyList<Ubicacion>> Handle(ConsultarUbicaciones request, CancellationToken cancellationToken)
+        => ubicaciones.Consultar(request, cancellationToken);
 }

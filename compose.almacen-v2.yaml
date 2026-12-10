@@ -16,6 +16,16 @@ services:
       - ./infra/postgres/v2/inicializar.sh:/docker-entrypoint-initdb.d/10-almacen.sh:ro
       - ./infra/postgres/v2/esquema.sql:/opt/almacen/esquema.sql:ro
       - ./infra/postgres/v2/roles.sql:/opt/almacen/roles.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/004_apertura_kardex.sql:/docker-entrypoint-initdb.d/11-apertura-kardex.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/005_desabasto.sql:/docker-entrypoint-initdb.d/12-desabasto.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/006_seguimiento_reabasto.sql:/docker-entrypoint-initdb.d/13-seguimiento-reabasto.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/007_alertas_operativas.sql:/docker-entrypoint-initdb.d/14-alertas-operativas.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/008_bitacora.sql:/docker-entrypoint-initdb.d/15-bitacora.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/009_contingencia.sql:/docker-entrypoint-initdb.d/16-contingencia.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/010_consumo_previsto.sql:/docker-entrypoint-initdb.d/17-consumo-previsto.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/011_capacidad_integraciones.sql:/docker-entrypoint-initdb.d/18-capacidad-integraciones.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/012_demanda_historica.sql:/docker-entrypoint-initdb.d/19-demanda-historica.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/013_deficit_capacidad.sql:/docker-entrypoint-initdb.d/20-deficit-capacidad.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "almacen_admin", "-d", "hsp_almacen"]
       interval: 3s
