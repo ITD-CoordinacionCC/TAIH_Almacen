@@ -42,6 +42,20 @@ Las recepciones CU-25 historicas sin vinculo CU-07 conservan su comprobante y
 sus reintentos, sin generar entradas nuevas. Un traslado ya recibido por ese
 camino no puede volver a importarse como una recepcion nueva CU-07.
 
+### CU-25 en una sola peticion
+
+`POST /api/transferencias-internas/{transferenciaId}/recepcion-completa` acepta
+`folioRecepcion`, `partidasFisicas` (las mismas de CU-07),
+`partidasAceptadas` (las mismas de CU-25) y `revision` (la misma revision
+documental de origen). El operador necesita los permisos de recepcion de
+transferencias, gestion de recepcion y autorizacion del origen.
+
+Esta ruta es para cantidades efectivamente recibidas e inspeccionadas como
+conformes. Puede haber faltantes respecto de lo enviado. Para cantidades
+rechazadas, retenidas, con dictamen tecnico, o para una recepcion ya capturada,
+usa el flujo por etapas. La captura, validacion, revision y confirmacion
+comparten una transaccion. Un reintento identico devuelve el resultado anterior.
+
 ## Migracion 017 y lotes retirados
 
 Aplicar `017_integracion_transferencias_retiros.sql` en la primaria despues de

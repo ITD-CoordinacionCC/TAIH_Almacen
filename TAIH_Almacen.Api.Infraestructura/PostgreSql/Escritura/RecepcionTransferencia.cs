@@ -34,7 +34,9 @@ public sealed class RecepcionTransferencia(NpgsqlDataSource principal) : IRecepc
             if(await cmd.ExecuteScalarAsync(ct) is string json)
             {
                 var anterior=JsonSerializer.Deserialize<RegistroRecepcion>(json);
-                if(anterior is not null && anterior.Recibidas.SequenceEqual(recibidas)) return anterior.Resultado;
+                if (anterior is not null && anterior.Recibidas.SequenceEqual(recibidas) &&
+                    (recepcion.Captura is null || anterior.Captura == JsonSerializer.Serialize(recepcion.Captura)))
+                    return anterior.Resultado;
                 throw new TransferenciaInvalidaException("La recepcion ya fue registrada con otros datos.");
             }
         }
@@ -42,8 +44,20 @@ public sealed class RecepcionTransferencia(NpgsqlDataSource principal) : IRecepc
             throw new TransferenciaInvalidaException("La prueba actual recibe solo traslados despachados a CENTRAL.");
         Guid recibo;
         await using(var cmd=Crear("SELECT recepcion_id FROM almacen.importacion_transferencia WHERE transferencia_id=@id"))
-            recibo=await cmd.ExecuteScalarAsync(ct) is Guid id ? id : throw new TransferenciaInvalidaException(
-                "Capture primero la recepcion mediante CU-07, revise el origen documental y clasifique las cantidades mediante CU-06.");
+        {
+            var vinculada = await cmd.ExecuteScalarAsync(ct);
+            if (recepcion.Captura is { } captura)
+            {
+                if (vinculada is Guid)
+                    throw new TransferenciaInvalidaException("Ya hay una recepcion capturada. Completa el flujo por etapas.");
+                recibo = await PrepararRecepcion(captura);
+            }
+            else
+            {
+                recibo = vinculada is Guid id ? id : throw new TransferenciaInvalidaException(
+                    "Capture primero la recepcion mediante CU-07, revise el origen documental y clasifique las cantidades mediante CU-06.");
+            }
+        }
         var diferencias=new List<DiferenciaTransferencia>();
         await using(var cmd=Crear("""
             SELECT td.articulo_id,td.lote_id,td.cantidad_enviada,
@@ -93,11 +107,65 @@ public sealed class RecepcionTransferencia(NpgsqlDataSource principal) : IRecepc
             """))
         {
             cmd.Parameters.AddWithValue("actor",recepcion.Operador);
-            cmd.Parameters.AddWithValue("datos",NpgsqlDbType.Jsonb,JsonSerializer.Serialize(new RegistroRecepcion(recibidas,resultado)));
+            cmd.Parameters.AddWithValue("datos",NpgsqlDbType.Jsonb,JsonSerializer.Serialize(new RegistroRecepcion(recibidas, resultado, recepcion.Captura is null ? null : JsonSerializer.Serialize(recepcion.Captura))));
             await cmd.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
         return resultado;
+
+        async Task<Guid> PrepararRecepcion(RecepcionCompletaTransferencia captura)
+        {
+            Guid idRecepcion;
+            await using (var importar = Crear("SELECT almacen.importar_transferencia(@id,@folio,@actor,@partidas)"))
+            {
+                importar.Parameters.AddWithValue("folio", captura.FolioRecepcion);
+                importar.Parameters.AddWithValue("actor", recepcion.Operador);
+                importar.Parameters.AddWithValue("partidas", NpgsqlDbType.Jsonb,
+                    JsonSerializer.Serialize(captura.PartidasFisicas, JsonSerializerOptions.Web));
+                idRecepcion = (Guid)(await importar.ExecuteScalarAsync(ct))!;
+            }
+
+            var validadas = new List<object>();
+            var aceptadas = recibidas.ToDictionary(p => (p.ArticuloId, p.LoteId));
+            await using (var buscar = Crear("""
+                SELECT d.id,d.articulo_id,l.id,d.cantidad_recibida
+                FROM almacen.recepcion_detalle d LEFT JOIN almacen.lote l
+                  ON l.articulo_id=d.articulo_id AND l.lote=d.lote
+                WHERE d.recepcion_id=@r
+                """))
+            {
+                buscar.Parameters.AddWithValue("r", idRecepcion);
+                await using var lector = await buscar.ExecuteReaderAsync(ct);
+                while (await lector.ReadAsync(ct))
+                {
+                    var clave = (lector.GetGuid(1), lector.IsDBNull(2) ? (Guid?)null : lector.GetGuid(2));
+                    if (!aceptadas.Remove(clave, out var partida) || partida.CantidadAceptada != lector.GetDecimal(3))
+                        throw new TransferenciaInvalidaException("En la recepcion completa se acepta solo lo recibido e inspeccionado como conforme.");
+                    validadas.Add(new { detalleId = lector.GetGuid(0), aceptada = partida.CantidadAceptada,
+                        rechazada = 0, retenida = 0 });
+                }
+            }
+
+            if (aceptadas.Count != 0 || validadas.Count == 0)
+                throw new TransferenciaInvalidaException("Las partidas aceptadas no coinciden con la captura fisica.");
+
+            await using (var validar = Crear("SELECT almacen.validar_recepcion(@r,@actor,@partidas)"))
+            {
+                validar.Parameters.AddWithValue("r", idRecepcion);
+                validar.Parameters.AddWithValue("actor", recepcion.Operador);
+                validar.Parameters.AddWithValue("partidas", NpgsqlDbType.Jsonb,
+                    JsonSerializer.Serialize(validadas, JsonSerializerOptions.Web));
+                await validar.ExecuteNonQueryAsync(ct);
+            }
+
+            await using var revisar = Crear("SELECT almacen.revisar_origen_recepcion(@r,@datos,@actor)");
+            revisar.Parameters.AddWithValue("r", idRecepcion);
+            revisar.Parameters.AddWithValue("actor", recepcion.Operador);
+            revisar.Parameters.AddWithValue("datos", NpgsqlDbType.Jsonb, captura.Revision.GetRawText());
+            await revisar.ExecuteNonQueryAsync(ct);
+            return idRecepcion;
+        }
     }
-    private sealed record RegistroRecepcion(PartidaRecibidaTransferencia[] Recibidas,ResultadoRecepcionTransferencia Resultado);
+    private sealed record RegistroRecepcion(PartidaRecibidaTransferencia[] Recibidas,
+        ResultadoRecepcionTransferencia Resultado, string? Captura = null);
 }

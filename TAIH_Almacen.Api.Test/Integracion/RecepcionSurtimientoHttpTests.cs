@@ -43,7 +43,7 @@ public sealed class RecepcionSurtimientoHttpTests
             }).AddScheme<AuthenticationSchemeOptions,Identidad>("Integracion",_=>{}));
         });
         using var cliente=app.CreateClient();
-        for(var escenario=0;escenario<3;escenario++)
+        for(var escenario=0;escenario<4;escenario++)
         {
             var articulo=Guid.NewGuid();var lote=Guid.NewGuid();var origen=Guid.NewGuid();var destino=Guid.NewGuid();
             var saldo=Guid.NewGuid();var traslado=Guid.NewGuid();var folio=traslado.ToString("N")[..20];
@@ -74,18 +74,30 @@ public sealed class RecepcionSurtimientoHttpTests
             buscar.Parameters.AddWithValue("t",traslado);
             var detalleTraslado=Assert.IsType<Guid>(await buscar.ExecuteScalarAsync());
             var captura=new DatosTraslado(folio,[new(detalleTraslado,18,destino,"CORRECTA",false)]);
+            var revision = new RevisionOrigen(true, "ACTA-TRASLADO", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)),
+                "Emisor", "Documento cotejado", "Sin restricciones pendientes", true);
+            if (escenario == 3)
+            {
+                var completa = new DatosRecepcionCompletaTransferencia(folio, captura.Partidas, aceptadas, revision);
+                var rutaCompleta = $"/api/transferencias-internas/{traslado}/recepcion-completa";
+                (await cliente.PostAsJsonAsync(rutaCompleta, completa)).EnsureSuccessStatusCode();
+                (await cliente.PostAsJsonAsync(rutaCompleta, completa)).EnsureSuccessStatusCode();
+                Assert.Equal(HttpStatusCode.Conflict, (await cliente.PostAsJsonAsync(rutaCompleta,
+                    completa with { FolioRecepcion = "FOLIO-DISTINTO" })).StatusCode);
+            }
             using var importada=await cliente.PostAsJsonAsync($"/api/recepciones/transferencias/{traslado}",captura);
             importada.EnsureSuccessStatusCode();
             var recibo=(await importada.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("recepcionId").GetGuid();
             buscar.CommandText="SELECT id FROM almacen.recepcion_detalle WHERE recepcion_id=@t";
             buscar.Parameters["t"].Value=recibo;
             var detalle=Assert.IsType<Guid>(await buscar.ExecuteScalarAsync());
-            (await cliente.PostAsJsonAsync($"/api/recepciones/{recibo}/validacion",
-                new DatosValidacionRecepcion([new(detalle,18,0,0,null,null)]))).EnsureSuccessStatusCode();
-            // CU-25 tampoco puede omitir el documento exigido en CU-07.
-            Assert.Equal(HttpStatusCode.Conflict,(await cliente.PostAsJsonAsync(ruta25,aceptadas)).StatusCode);
-            (await cliente.PostAsJsonAsync($"/api/recepciones/{recibo}/origen/revision",new RevisionOrigen(true,
-                "ACTA-TRASLADO",DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)),"Emisor","Documento cotejado","Sin restricciones pendientes",true))).EnsureSuccessStatusCode();
+            if (escenario != 3)
+            {
+                (await cliente.PostAsJsonAsync($"/api/recepciones/{recibo}/validacion",
+                    new DatosValidacionRecepcion([new(detalle,18,0,0,null,null)]))).EnsureSuccessStatusCode();
+                Assert.Equal(HttpStatusCode.Conflict,(await cliente.PostAsJsonAsync(ruta25,aceptadas)).StatusCode);
+                (await cliente.PostAsJsonAsync($"/api/recepciones/{recibo}/origen/revision",revision)).EnsureSuccessStatusCode();
+            }
             var ruta04=$"/api/recepciones/{recibo}/confirmacion";
             var confirmar=new DatosConfirmacionRecepcion(traslado);
             if(escenario==0)
