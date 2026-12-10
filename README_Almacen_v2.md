@@ -105,4 +105,7 @@ Los cambios de la principal pueden tardar en llegar a la replica.
 
 La configuracion de unidad no modifica la base de datos. La API consulta unicamente el esquema v2.
 
+La [revision de CU-03 a CU-07](docs/revision-recepcion.md) detalla lo implementado,
+el comprobante JSON de entradas confirmadas y los pendientes para cerrar las fichas.
+
 El `compose.yaml` del equipo tambien usa PostgreSQL 15, pero utiliza volumenes separados (`principal_equipo_v2` y `replica_equipo_v2`): sus credenciales y arranque son distintos. No alternes los dos Compose en un mismo proyecto sin revisar antes los servicios y los puertos.

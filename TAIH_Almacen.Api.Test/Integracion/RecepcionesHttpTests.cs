@@ -70,14 +70,17 @@ public sealed class RecepcionesHttpTests
         using var cliente = fabrica.CreateClient();
         var ruta = $"/api/recepciones/{recepcion}";
         var valida = new DatosValidacionRecepcion([new(detalle, 95, 5, 0, "Rechazadas", "Separadas")]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await cliente.GetAsync(ruta + "/comprobante")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await cliente.PostAsJsonAsync(ruta + "/validacion", valida)).StatusCode);
         var sinIdentidad = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.recepcion.gestionar")],
             expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
         cliente.DefaultRequestHeaders.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(sinIdentidad));
+        Assert.Equal(HttpStatusCode.Forbidden, (await cliente.GetAsync(ruta + "/comprobante")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await cliente.PostAsJsonAsync(ruta + "/validacion", valida)).StatusCode);
         var jwt = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.recepcion.gestionar"), new Claim("permiso", "almacen.inventario.leer"), new Claim(JwtRegisteredClaimNames.Sub, usuario.ToString())],
             expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
         cliente.DefaultRequestHeaders.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(jwt));
+        Assert.Equal(HttpStatusCode.NotFound, (await cliente.GetAsync(ruta + "/comprobante")).StatusCode);
         var incorrecta = valida with { Partidas = [new(detalle, 95, 4, 0, "Rechazadas", "Separadas")] };
         Assert.Equal(HttpStatusCode.Conflict, (await cliente.PostAsJsonAsync(ruta + "/validacion", incorrecta)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await cliente.PostAsJsonAsync(ruta + "/validacion", valida)).StatusCode);
@@ -102,6 +105,41 @@ public sealed class RecepcionesHttpTests
         Assert.True(await filas.ReadAsync()); Assert.Equal(105m, filas.GetDecimal(0)); Assert.Equal(1L, filas.GetInt64(1)); Assert.Equal(95m, filas.GetDecimal(2));
         Assert.False(await filas.ReadAsync());
         await filas.DisposeAsync();
+
+        using var plazoComprobante = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        ComprobanteRecepcion? comprobante;
+        do
+        {
+            var respuesta = await cliente.GetAsync(ruta + "/comprobante", plazoComprobante.Token);
+            if (respuesta.StatusCode == HttpStatusCode.NotFound)
+            {
+                comprobante = null;
+                await Task.Delay(100, plazoComprobante.Token);
+            }
+            else
+            {
+                respuesta.EnsureSuccessStatusCode();
+                comprobante = await respuesta.Content.ReadFromJsonAsync<ComprobanteRecepcion>(cancellationToken: plazoComprobante.Token);
+            }
+        } while (comprobante is null);
+        Assert.Equal(recepcion, comprobante.RecepcionId);
+        Assert.Equal(sufijo[..20], comprobante.Folio);
+        Assert.Equal(operacion, comprobante.OperacionId);
+        Assert.Equal(usuario, comprobante.ConfirmadoPor);
+        var movimiento = Assert.Single(comprobante.Movimientos);
+        Assert.Equal(detalle, movimiento.DetalleId);
+        Assert.Equal(articulo, movimiento.ArticuloId);
+        Assert.Equal(ubicacion, movimiento.UbicacionId);
+        Assert.NotNull(movimiento.LoteId);
+        Assert.Equal(95m, movimiento.Cantidad);
+        Assert.Equal(105m, movimiento.SaldoResultante);
+        Assert.Equal(HttpStatusCode.OK, (await cliente.PostAsJsonAsync(ruta + "/confirmacion", confirma)).StatusCode);
+        var repetido = await cliente.GetFromJsonAsync<ComprobanteRecepcion>(ruta + "/comprobante", plazoComprobante.Token);
+        Assert.NotNull(repetido);
+        Assert.Equal(comprobante.Folio, repetido.Folio);
+        Assert.Equal(comprobante.OperacionId, repetido.OperacionId);
+        Assert.Equal(comprobante.ConfirmadoEn, repetido.ConfirmadoEn);
+        Assert.Equal(movimiento, Assert.Single(repetido.Movimientos));
 
         // El segundo detalle falla dentro de la confirmacion, despues de procesar el primero.
         var segundaRecepcion = Guid.NewGuid(); var detallePrimero = Guid.Parse("00000000-0000-0000-0000-000000000001");
@@ -130,6 +168,7 @@ public sealed class RecepcionesHttpTests
         await using var filasFallo = await verificarFallo.ExecuteReaderAsync();
         Assert.True(await filasFallo.ReadAsync()); Assert.Equal(105m, filasFallo.GetDecimal(0)); Assert.Equal(0L, filasFallo.GetInt64(1)); Assert.Equal(0L, filasFallo.GetInt64(2));
         await filasFallo.DisposeAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await cliente.GetAsync(segundaRuta + "/comprobante")).StatusCode);
 
         var proveedor = Guid.NewGuid();
         await using (var crearProveedor = db.CreateCommand("INSERT INTO almacen.proveedor(id,razon_social) VALUES (@id,'Proveedor de prueba')"))

@@ -21,6 +21,14 @@ public sealed record DatosConfirmacionRecepcion(Guid OperacionId);
 [Route("api/recepciones")]
 public sealed class RecepcionesController(ISender mediador) : ControllerBase
 {
+    [HttpGet("{id:guid}/comprobante")]
+    public async Task<ActionResult<ComprobanteRecepcion>> ConsultarComprobante(Guid id, CancellationToken cancelacion)
+    {
+        if (!TryUsuario(out _)) return Forbid();
+        var comprobante = await mediador.Send(new ConsultarComprobanteRecepcion(id), cancelacion);
+        return comprobante is null ? NotFound() : Ok(comprobante);
+    }
+
     [HttpGet("{id:guid}/validacion")]
     public async Task<ActionResult<ValidacionRecepcion>> Consultar(Guid id, CancellationToken cancelacion)
     {

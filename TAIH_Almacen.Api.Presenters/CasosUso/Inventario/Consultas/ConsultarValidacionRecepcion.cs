@@ -12,6 +12,7 @@ public sealed record ValidacionRecepcion(Guid Id, string Folio, string Estado, G
 public interface ILecturaRecepciones
 {
     Task<ValidacionRecepcion?> Consultar(ConsultarValidacionRecepcion consulta, CancellationToken cancelacion);
+    Task<ComprobanteRecepcion?> ConsultarComprobante(ConsultarComprobanteRecepcion consulta, CancellationToken cancelacion);
 }
 public sealed class ConsultarValidacionRecepcionHandler(ILecturaRecepciones recepciones) : IRequestHandler<ConsultarValidacionRecepcion, ValidacionRecepcion?>
 {

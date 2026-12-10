@@ -5,6 +5,33 @@ namespace TAIH_Almacen.Api.Infraestructura.PostgreSql.Lectura;
 
 public sealed class LecturaRecepciones(NpgsqlDataSource replica) : ILecturaRecepciones
 {
+    public async Task<ComprobanteRecepcion?> ConsultarComprobante(ConsultarComprobanteRecepcion consulta, CancellationToken cancelacion)
+    {
+        // Una sola consulta ve juntos la confirmacion y sus movimientos atomicos.
+        const string sql = """
+            SELECT r.id,r.folio,c.id_operacion,c.confirmado_por,c.confirmado_en,
+                   m.id,cm.detalle_id,m.articulo_id,m.lote_id,m.ubicacion_id,m.cantidad,m.saldo_resultante
+            FROM almacen.recepcion_confirmacion c
+            JOIN almacen.recepcion r ON r.id=c.recepcion_id
+            JOIN almacen.recepcion_confirmacion_movimiento cm ON cm.recepcion_id=c.recepcion_id
+            JOIN almacen.movimiento m ON m.id=cm.movimiento_id
+            WHERE c.recepcion_id=@id ORDER BY m.id
+            """;
+        await using var comando = replica.CreateCommand(sql);
+        comando.Parameters.AddWithValue("id", consulta.RecepcionId);
+        await using var filas = await comando.ExecuteReaderAsync(cancelacion);
+        ComprobanteRecepcion? comprobante = null;
+        var movimientos = new List<MovimientoRecepcion>();
+        while (await filas.ReadAsync(cancelacion))
+        {
+            comprobante ??= new(filas.GetGuid(0), filas.GetString(1), filas.GetGuid(2), filas.GetGuid(3),
+                filas.GetFieldValue<DateTimeOffset>(4), movimientos);
+            movimientos.Add(new(filas.GetInt64(5), filas.GetGuid(6), filas.GetGuid(7),
+                filas.IsDBNull(8) ? null : filas.GetGuid(8), filas.GetGuid(9), filas.GetDecimal(10), filas.GetDecimal(11)));
+        }
+        return comprobante;
+    }
+
     public async Task<ValidacionRecepcion?> Consultar(ConsultarValidacionRecepcion consulta, CancellationToken cancelacion)
     {
         const string sql = """
