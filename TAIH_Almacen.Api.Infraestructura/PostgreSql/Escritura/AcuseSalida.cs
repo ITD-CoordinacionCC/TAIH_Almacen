@@ -79,8 +79,7 @@ public sealed class AcuseSalida(NpgsqlDataSource principal) : IAcuseSalida
         var resultado = new ResultadoAcuse(acuse.FolioSalida, fecha,
             partidas.Sum(p => p.Aceptada), partidas.Sum(p => p.Rechazada));
         await using (var auditoria = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@receptor, 'ACUSE_SALIDA', 'salida', @id, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@receptor, 'ACUSE_SALIDA', 'salida', @id, @detalle)
             """))
         {
             auditoria.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb,

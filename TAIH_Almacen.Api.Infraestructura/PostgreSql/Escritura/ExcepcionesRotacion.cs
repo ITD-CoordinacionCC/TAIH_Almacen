@@ -42,8 +42,7 @@ public sealed class ExcepcionesRotacion(NpgsqlDataSource principal) : IExcepcion
         cmd.CommandText="SELECT disponible>=@cantidad FROM almacen.v_existencia_disponible WHERE id=@existencia";
         if(await cmd.ExecuteScalarAsync(ct) is not true) throw new InvalidOperationException("Saldo disponible insuficiente.");
         cmd.CommandText="""
-            INSERT INTO almacen.bitacora(usuario_id,accion,entidad,entidad_id,detalle)
-            VALUES(@usuario,'EXCEPCION_APROBADA','ROTACION',@operacion,@contenido)
+            SELECT almacen.registrar_bitacora_operativa(@usuario,'EXCEPCION_APROBADA','ROTACION',@operacion,@contenido)
             """;
         cmd.Parameters.AddWithValue("usuario",datos.Responsable);
         await cmd.ExecuteNonQueryAsync(ct);

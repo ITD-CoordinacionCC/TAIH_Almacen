@@ -104,8 +104,7 @@ public sealed class RegistroMerma(NpgsqlDataSource principal) : IRegistroMerma
         var resultado = new MermaReportada(reporte.OperacionId, folio, reporte.ConteoDetalleId,
             retencion.HasValue ? reporte.Cantidad : 0, "PENDIENTE_DICTAMEN");
         await using var auditoria = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, 'MERMA_REPORTADA', 'merma', @id, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@operador, 'MERMA_REPORTADA', 'merma', @id, @detalle)
             """);
         auditoria.Parameters.AddWithValue("operador", reporte.Operador);
         auditoria.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb,

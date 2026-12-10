@@ -50,8 +50,7 @@ public sealed class TransferenciaInterna(NpgsqlDataSource principal) : ITransfer
         }
 
         await using var log = new NpgsqlCommand("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, 'TRANSFERENCIA_AUTORIZADA', 'transferencia', @id, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@operador, 'TRANSFERENCIA_AUTORIZADA', 'transferencia', @id, @detalle)
             """, cn, tx);
         log.Parameters.AddWithValue("operador", solicitud.Operador);
         log.Parameters.AddWithValue("id", solicitud.OperacionId);

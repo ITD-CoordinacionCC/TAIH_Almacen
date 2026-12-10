@@ -141,8 +141,7 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
         var comprobante = new ComprobanteDespacho(despacho.OperacionId, folio, destino, fecha,
             lineasBase.Sum(l => l.Cantidad), pendiente, empaques.Count == 0 ? null : empaques);
         await using (var bitacora = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, 'DESPACHO_CONFIRMADO', 'salida', @salida, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@operador, 'DESPACHO_CONFIRMADO', 'salida', @salida, @detalle)
             """))
         {
             bitacora.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb,

@@ -102,8 +102,7 @@ public sealed class RecepcionTransferencia(NpgsqlDataSource principal) : IRecepc
         estado=diferencias.Any(d=>d.Diferencia>0) ? "RECIBIDA" : "CONCILIADA";
         var resultado=new ResultadoRecepcionTransferencia(folio,estado,diferencias);
         await using(var cmd=Crear("""
-            INSERT INTO almacen.bitacora(usuario_id,accion,entidad,entidad_id,detalle)
-            VALUES(@actor,'TRANSFERENCIA_RECIBIDA','transferencia',@id,@datos)
+            SELECT almacen.registrar_bitacora_operativa(@actor,'TRANSFERENCIA_RECIBIDA','transferencia',@id,@datos)
             """))
         {
             cmd.Parameters.AddWithValue("actor",recepcion.Operador);

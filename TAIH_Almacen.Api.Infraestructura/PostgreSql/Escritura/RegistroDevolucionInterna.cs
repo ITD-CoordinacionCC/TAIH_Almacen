@@ -131,8 +131,7 @@ public sealed class RegistroDevolucionInterna(NpgsqlDataSource principal) : IReg
         }
 
         await using var auditoria = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, 'DEVOLUCION_INTERNA', 'devolucion_area', @id, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@operador, 'DEVOLUCION_INTERNA', 'devolucion_area', @id, @detalle)
             """);
         auditoria.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(new
         {

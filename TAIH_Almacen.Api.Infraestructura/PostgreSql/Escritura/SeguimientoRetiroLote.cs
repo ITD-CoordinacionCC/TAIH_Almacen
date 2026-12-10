@@ -116,8 +116,7 @@ public sealed class RegistroSeguimientoRetiroLote(NpgsqlDataSource principal) : 
         async Task AgregarAuditoria(string accion, object detalle)
         {
             await using var auditoria = Crear("""
-                INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-                VALUES (@operador, @accion, 'lote', @lote, @detalle)
+                SELECT almacen.registrar_bitacora_operativa(@operador, @accion, 'lote', @lote, @detalle)
                 """);
             auditoria.Parameters.AddWithValue("accion", accion);
             auditoria.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(detalle));

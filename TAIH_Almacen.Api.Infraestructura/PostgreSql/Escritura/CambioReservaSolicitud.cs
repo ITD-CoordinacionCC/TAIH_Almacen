@@ -88,8 +88,7 @@ public sealed class CambioReservaSolicitud(NpgsqlDataSource principal) : ICambio
             }
 
             await using var registro = Crear("""
-                INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-                VALUES (@operador, @accion, 'requisicion_interna', @id, @detalle)
+                SELECT almacen.registrar_bitacora_operativa(@operador, @accion, 'requisicion_interna', @id, @detalle)
                 """);
             registro.Parameters.AddWithValue("operador", cambio.Operador);
             registro.Parameters.AddWithValue("accion", cambio.Cancelar ? "RESERVA_CANCELADA" : "RESERVA_REPROGRAMADA");

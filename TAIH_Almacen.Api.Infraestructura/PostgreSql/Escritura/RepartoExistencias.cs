@@ -97,8 +97,7 @@ public sealed class RepartoExistencias(NpgsqlDataSource principal) : IRepartoExi
         }
 
         await using var auditoria = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, 'REPARTO_PRIORIZADO', 'articulo', @articulo, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@operador, 'REPARTO_PRIORIZADO', 'articulo', @articulo, @detalle)
             """);
         auditoria.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb,
             JsonSerializer.Serialize(new { reparto.Justificacion, Criterio = "URGENTE_Y_ANTIGUEDAD", Asignaciones = resultado }));

@@ -80,8 +80,7 @@ public sealed class ResolucionMerma(NpgsqlDataSource principal) : IResolucionMer
         }
 
         await using var bitacora = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, @accion, 'merma', @id, @detalle)
+            SELECT almacen.registrar_bitacora_operativa(@operador, @accion, 'merma', @id, @detalle)
             """);
         bitacora.Parameters.AddWithValue("accion", accion);
         bitacora.Parameters.AddWithValue("detalle", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(operacion));

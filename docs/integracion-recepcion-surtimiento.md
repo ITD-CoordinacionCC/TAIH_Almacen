@@ -82,6 +82,14 @@ El archivo `docs/cu-32-bloqueo-retiro-borrador.sql` se conserva como antecedente
 de las migraciones: su API y reglas pendientes estan documentadas por su responsable.
 Esta integracion no convierte los casos pendientes del compañero en terminados.
 
+## Migracion 018: bitacora operativa
+
+Aplicar `018_bitacora_operativa.sql` despues de 017, antes de desplegar el
+codigo que usa `almacen.registrar_bitacora_operativa`. La funcion registra
+solo las combinaciones autorizadas de accion y entidad. Conserva la escritura
+de auditoria dentro de la transaccion de negocio. El rol escritor mantiene
+revocados INSERT, UPDATE, DELETE y TRUNCATE sobre `almacen.bitacora`.
+
 ## Verificacion reproducible
 
 Con Docker Compose v2 saludable y las credenciales en el .env local:
@@ -90,9 +98,9 @@ Con Docker Compose v2 saludable y las credenciales en el .env local:
 python scripts/probar_recepcion_pendientes.py
 ```
 
-Crea una base temporal independiente, instala v2 y 003 a 017, usa escritor en
+Crea una base temporal independiente, instala v2 y 003 a 018, usa escritor en
 primaria y lector en replica y elimina solo esa base al terminar. No imprime
-contrasenas. Ejecuta 34 pruebas .NET y ocho scripts SQL de regresion.
+contrasenas. Ejecuta las pruebas .NET en secuencia y ocho scripts SQL de regresion. Conserva las restricciones de bitacora y descarta las instrucciones de conexion fija de las migraciones antes de ejecutarlas en la base temporal.
 La actualizacion 017 tambien se prueba sobre una entrada previamente confirmada:
 conserva su saldo y movimiento, y rechaza una simulacion de doble entrada historica.
 

@@ -113,8 +113,7 @@ public sealed class RegistroRetiroLote(NpgsqlDataSource principal) : IRetiroLote
 
         var resultado = new RetiroLote(retiro.LoteId, clave, retenida, liberadas, trazabilidad);
         await using var registrar = Crear("""
-            INSERT INTO almacen.bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-            VALUES (@operador, 'RETIRO_LOTE_INICIADO', 'lote', @lote, @detalle);
+            SELECT almacen.registrar_bitacora_operativa(@operador, 'RETIRO_LOTE_INICIADO', 'lote', @lote, @detalle);
             INSERT INTO almacen.outbox_evento (agregado_tipo, agregado_id, tipo_evento, payload, correlation_id)
             VALUES ('lote', @lote, 'almacen.lote.retiro_iniciado', @payload, @lote);
             """);
