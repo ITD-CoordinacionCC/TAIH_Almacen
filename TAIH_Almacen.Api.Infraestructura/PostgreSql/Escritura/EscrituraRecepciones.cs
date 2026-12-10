@@ -7,6 +7,17 @@ namespace TAIH_Almacen.Api.Infraestructura.PostgreSql.Escritura;
 
 public sealed class EscrituraRecepciones(NpgsqlDataSource principal) : IEscrituraRecepciones
 {
+    public async Task<Guid> Importar(ImportarTransferencia comando, CancellationToken cancelacion)
+    {
+        await using var sql = principal.CreateCommand("SELECT almacen.importar_transferencia(@id,@folio,@usuario,@partidas)");
+        sql.Parameters.AddWithValue("id", comando.TransferenciaId);
+        sql.Parameters.AddWithValue("folio", comando.FolioRecepcion);
+        sql.Parameters.AddWithValue("usuario", comando.UsuarioId);
+        var partidas = comando.Partidas.OrderBy(p => p.DetalleId);
+        sql.Parameters.AddWithValue("partidas", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(partidas, JsonSerializerOptions.Web));
+        return (Guid)(await sql.ExecuteScalarAsync(cancelacion))!;
+    }
+
     public async Task<Guid> Registrar(RegistrarRecepcion comando, CancellationToken cancelacion)
     {
         await using var sql = principal.CreateCommand("SELECT almacen.registrar_recepcion(@id,@folio,@proveedor,@documento,@orden,@entrega,@usuario,@partidas)");

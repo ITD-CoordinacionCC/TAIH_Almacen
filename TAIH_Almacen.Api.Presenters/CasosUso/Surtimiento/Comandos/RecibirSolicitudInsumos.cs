@@ -10,7 +10,7 @@ public sealed record RecibirSolicitudInsumos(
     string ModuloOrigen,
     Guid SolicitadoPor,
     string Prioridad,
-    IReadOnlyList<PartidaSolicitud> Partidas) : IRequest<ResultadoSolicitudInsumos>;
+    IReadOnlyList<PartidaSolicitud> Partidas, DateTimeOffset? RequeridaPara = null) : IRequest<ResultadoSolicitudInsumos>;
 
 public enum EstadoSolicitudInsumos
 {
