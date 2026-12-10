@@ -12,6 +12,7 @@ public sealed record DatosPartidaRecepcion(Guid ArticuloId, string? Lote, DateOn
     string Condicion, Guid? UbicacionDestinoId, string? Observaciones, bool RequiereAceptacionTecnica);
 public sealed record DatosRecepcion(string Folio, Guid ProveedorId, string Documento, string? Orden, Guid? EntregaId,
     IReadOnlyList<DatosPartidaRecepcion> Partidas);
+public sealed record DatosTraslado(string FolioRecepcion, IReadOnlyList<PartidaTraslado> Partidas);
 public sealed record DatosDictamen(string Resultado, string? Observacion, string? Evidencia);
 public sealed record DatosValidacionRecepcion(IReadOnlyList<ValidacionPartida> Partidas);
 public sealed record DatosConfirmacionRecepcion(Guid OperacionId);
@@ -21,6 +22,25 @@ public sealed record DatosConfirmacionRecepcion(Guid OperacionId);
 [Route("api/recepciones")]
 public sealed class RecepcionesController(ISender mediador) : ControllerBase
 {
+    [HttpPost("transferencias/{transferenciaId:guid}")]
+    public async Task<IActionResult> ImportarTransferencia(Guid transferenciaId, DatosTraslado datos, CancellationToken cancelacion)
+    {
+        if (!TryUsuario(out var usuario)) return Forbid();
+        if (transferenciaId == Guid.Empty || string.IsNullOrWhiteSpace(datos.FolioRecepcion) || datos.FolioRecepcion.Length > 20 ||
+            datos.Partidas is null || datos.Partidas.Count == 0 || datos.Partidas.Any(p => p is null ||
+                p.DetalleId == Guid.Empty || p.UbicacionId == Guid.Empty || p.Recibida < 0 || p.Recibida > 9999999999.99m ||
+                decimal.Round(p.Recibida, 2) != p.Recibida ||
+                p.Condicion is not ("CORRECTA" or "DANADA" or "CADUCIDAD_CORTA" or "NO_CONFORME" or "DOCUMENTACION_INCOMPLETA")) ||
+            datos.Partidas.Select(p => p.DetalleId).Distinct().Count() != datos.Partidas.Count)
+            return BadRequest("Folio o partidas de traslado invalidos.");
+        try
+        {
+            var id = await mediador.Send(new ImportarTransferencia(transferenciaId, datos.FolioRecepcion, usuario, datos.Partidas), cancelacion);
+            return Ok(new { recepcionId = id });
+        }
+        catch (PostgresException ex) when (ex.SqlState == "P0001") { return Conflict(new { mensaje = ex.MessageText }); }
+    }
+
     [HttpGet("{id:guid}/comprobante")]
     public async Task<ActionResult<ComprobanteRecepcion>> ConsultarComprobante(Guid id, CancellationToken cancelacion)
     {

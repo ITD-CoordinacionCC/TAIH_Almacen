@@ -17,10 +17,10 @@ public sealed class EntregasPrevistasController(ISender mediador) : ControllerBa
     [HttpPost]
     public async Task<IActionResult> Registrar(DatosEntregaPrevista datos, CancellationToken cancelacion)
     {
-        if (datos.PrevistaPara == default || datos.Partidas.Any(p => p.ArticuloId == Guid.Empty || p.Cantidad <= 0 || p.Cantidad > 9999999999.99m || decimal.Round(p.Cantidad, 2) != p.Cantidad) || datos.Partidas.Select(p => p.ArticuloId).Distinct().Count() != datos.Partidas.Count)
+        if (datos.PrevistaPara == default || datos.Partidas.Any(p => p is null || p.ArticuloId == Guid.Empty || p.Cantidad <= 0 || p.Cantidad > 9999999999.99m || decimal.Round(p.Cantidad, 2) != p.Cantidad) || datos.Partidas.Select(p => p.ArticuloId).Distinct().Count() != datos.Partidas.Count)
             return BadRequest("Las partidas deben tener art?culos distintos y cantidades positivas con hasta dos decimales; la fecha es obligatoria.");
         var resultado = await mediador.Send(new RegistrarEntregaPrevista(datos.Referencia, datos.ProveedorId, datos.PrevistaPara, datos.Partidas), cancelacion);
-        if (resultado.Conflicto) return Conflict(new { mensaje = "La referencia ya existe con datos diferentes." });
+        if (resultado.Conflicto) return Conflict(new { mensaje = resultado.Motivo, excepcionId = resultado.ExcepcionId });
         return StatusCode(resultado.Creada ? 201 : 200, new { resultado.Id });
     }
 

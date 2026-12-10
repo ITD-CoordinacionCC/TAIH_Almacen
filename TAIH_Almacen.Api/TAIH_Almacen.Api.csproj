@@ -3,9 +3,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>TAIH_Almacen.Api-local</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <ProjectReference Include="../TAIH_Almacen.Api.Presenters/TAIH_Almacen.Api.Presenters.csproj" />
     <ProjectReference Include="../TAIH_Almacen.Api.Infraestructura/TAIH_Almacen.Api.Infraestructura.csproj" />

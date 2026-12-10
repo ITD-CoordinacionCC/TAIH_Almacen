@@ -109,3 +109,67 @@ La [revision de CU-03 a CU-07](docs/revision-recepcion.md) detalla lo implementa
 el comprobante JSON de entradas confirmadas y los pendientes para cerrar las fichas.
 
 El `compose.yaml` del equipo tambien usa PostgreSQL 15, pero utiliza volumenes separados (`principal_equipo_v2` y `replica_equipo_v2`): sus credenciales y arranque son distintos. No alternes los dos Compose en un mismo proyecto sin revisar antes los servicios y los puertos.
+
+
+## CU-12 Seleccion por rotacion
+
+GET /api/rotacion/{detalle}?diasMinimosDestino=0 consulta la replica para una
+partida AUTORIZADA o EN_SURTIDO. La vida util minima se proporciona explicitamente
+segun el acuerdo con el destino. Para caducidad se usa FEFO y para los demas
+articulos PEPS por primera entrada documentada en la ubicacion.
+Los saldos sin movimientos de entrada requieren conciliacion historica antes
+de aparecer en la sugerencia. Los empates tienen un orden estable por UUID.
+La consulta distribuye la cantidad autorizada pendiente entre los candidatos.
+Puede mostrar menos cantidad si el saldo disponible es insuficiente.
+
+POST /api/rotacion/excepciones requiere almacen.rotacion.aprobar. Guarda
+operacionId, detalleId, existenciaId, diasMinimosDestino, cantidad y motivo,
+junto al responsable autenticado y la fecha de bitacora.
+Revalida la elegibilidad y el saldo en la primaria. Un reintento identico devuelve
+el mismo identificador; cambiar datos da conflicto. La aprobacion permite
+documentar una seleccion alternativa apta y no autoriza vencidos, cuarentena
+ni unidades reservadas. Surtimiento debe reservar y volver a validar al
+despachar porque una sugerencia o aprobacion no inmoviliza inventario.
+
+La prueba RotacionHttpTests verifica FEFO, distribucion 10+5, vida util minima,
+PEPS, cuarentena, reservas, permiso y reintento de aprobacion con bitacora unica.
+Activarla requiere ALMACEN_TEST_CU12=1 y conexiones de prueba admin, escritor y
+lector, con esquema v2 y migracion 009 aplicada.
+
+
+## CU-13 Tramites por caducidad
+
+El [recorrido de CU-13](docs/CU13-tramites-caducidad.md) documenta la aceptacion documental,
+los permisos, la salida por canje y la reposicion vinculada mediante CU-04.
+
+
+## CU-26 Inventario fisico
+
+La [guia de CU-26](docs/CU26-inventario-fisico.md) describe la planificacion,
+la apertura con foto del saldo y la consulta de movimientos posteriores al corte.
+
+
+## CU-27 Captura fisica
+
+La [guia de CU-27](docs/CU27-captura-fisica.md) describe las capturas por lote o serie,
+las incidencias, las zonas vacias y las diferencias contra el corte.
+
+
+## CU-28 Investigacion y reconteo
+
+La [guia de CU-28](docs/CU28-investigacion-reconteo.md) documenta el segundo contador,
+la evidencia y los movimientos conciliados, preservando el conteo original.
+
+
+## CU-29 Ajustes y cierre
+
+La [guia de CU-29](docs/CU29-ajustes-cierre.md) documenta la autorizacion,
+los ajustes atomicos y el acta persistida del inventario fisico.
+
+
+## CU-03 y CU-07: pendientes locales de recepcion
+
+La [guia de excepciones y origen documental](docs/CU03-CU07-excepciones-origenes.md)
+explica las migraciones 015 y 016, el seguimiento de referencias en excepcion,
+la aclaracion con evidencia, donaciones, canjes y revision documental de transferencias.
+Incluye permisos, pruebas y acuerdos externos todavia pendientes.

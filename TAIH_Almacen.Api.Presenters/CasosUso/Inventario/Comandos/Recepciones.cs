@@ -13,8 +13,18 @@ public sealed record ValidacionPartida(Guid DetalleId, decimal Aceptada, decimal
 public sealed record ValidarRecepcion(Guid RecepcionId, Guid UsuarioId, IReadOnlyList<ValidacionPartida> Partidas) : IRequest;
 public sealed record ConfirmarRecepcion(Guid RecepcionId, Guid OperacionId, Guid UsuarioId) : IRequest<Guid>;
 
+public sealed record PartidaTraslado(Guid DetalleId, decimal Recibida, Guid UbicacionId, string Condicion, bool RequiereAceptacionTecnica);
+public sealed record ImportarTransferencia(Guid TransferenciaId, string FolioRecepcion, Guid UsuarioId,
+    IReadOnlyList<PartidaTraslado> Partidas) : IRequest<Guid>;
+public sealed class ImportarTransferenciaHandler(IEscrituraRecepciones recepciones) : IRequestHandler<ImportarTransferencia, Guid>
+{
+    public Task<Guid> Handle(ImportarTransferencia comando, CancellationToken cancelacion)
+        => recepciones.Importar(comando, cancelacion);
+}
+
 public interface IEscrituraRecepciones
 {
+    Task<Guid> Importar(ImportarTransferencia comando, CancellationToken cancelacion);
     Task<Guid> Registrar(RegistrarRecepcion comando, CancellationToken cancelacion);
     Task Dictaminar(RegistrarDictamen comando, CancellationToken cancelacion);
     Task Validar(ValidarRecepcion comando, CancellationToken cancelacion);

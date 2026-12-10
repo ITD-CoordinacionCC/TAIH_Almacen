@@ -1,3 +1,5 @@
+using TAIH_Almacen.Api.Infraestructura.PostgreSql;
+using TAIH_Almacen.Api.Presenters.CasosUso.Inventario;
 using TAIH_Almacen.Api.Infraestructura.PostgreSql.Escritura;
 using TAIH_Almacen.Api.Presenters.CasosUso.Inventario.Comandos;
 using TAIH_Almacen.Api.Presenters;
@@ -8,6 +10,29 @@ using TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Comandos;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSwaggerGen(options =>
+    {
+        var bearer = new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+        {
+            Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT"
+        };
+        options.AddSecurityDefinition("Bearer", bearer);
+        options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
+        {
+            [new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+            {
+                Reference = new Microsoft.OpenApi.Models.OpenApiReference
+                {
+                    Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme, Id = "Bearer"
+                }
+            }] = Array.Empty<string>()
+        });
+    });
+}
 builder.Services.AddPresenters();
 builder.Services.AddAuthentication("Bearer").AddJwtBearer();
 builder.Services.AddAuthorizationBuilder().AddPolicy("ConsultarInventario",
@@ -58,7 +83,71 @@ builder.Services.AddScoped<IRegistroSolicitudesInsumos>(sp =>
 builder.Services.AddScoped<IEvaluacionSolicitudesInsumos>(sp =>
     new EvaluacionSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
+builder.Services.AddAuthorizationBuilder().AddPolicy("ReubicarExistencias",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.inventario.reubicar"));
+builder.Services.AddScoped<IReubicaciones>(sp =>
+    new EscrituraReubicaciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("InspeccionarResguardo",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.resguardo.inspeccionar"));
+builder.Services.AddScoped<IInspecciones>(sp => new InspeccionesResguardo(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"), sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarCuarentena",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.cuarentena.gestionar"));
+builder.Services.AddScoped<ICuarentenas>(sp => new EscrituraCuarentenas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("EvaluarCaducidades",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.caducidad.evaluar"));
+builder.Services.AddScoped<IEvaluacionCaducidad>(sp => new EvaluacionCaducidad(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+if (builder.Configuration.GetValue<bool>("Caducidades:EvaluacionAutomatica"))
+    builder.Services.AddHostedService<TAIH_Almacen.Api.VigilanciaCaducidades>();
+
+builder.Services.AddScoped<ISeleccionRotacion, SeleccionRotacion>();
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("AprobarRotacion", p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.rotacion.aprobar"));
+builder.Services.AddScoped<IExcepcionesRotacion>(sp => new ExcepcionesRotacion(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarTramitesCaducidad",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.caducidad.tramitar"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("AutorizarTramitesCaducidad",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.caducidad.autorizar"));
+builder.Services.AddScoped<ITramitesCaducidad>(sp => new TramitesCaducidad(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("PlanificarInventario",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.inventario.planificar"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("AbrirInventario",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.inventario.abrir"));
+builder.Services.AddScoped<IInventariosFisicos>(sp => new InventariosFisicos(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("CapturarInventario",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.inventario.contar"));
+builder.Services.AddScoped<ICapturasFisicas>(sp => new CapturasFisicas(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("InvestigarConteo",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.inventario.investigar"));
+builder.Services.AddScoped<IInvestigacionesConteo>(sp => new InvestigacionesConteo(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("AutorizarCierreInventario",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.inventario.autorizar"));
+builder.Services.AddScoped<ICierresInventario>(sp => new CierresInventario(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("RevisarOrigenRecepcion",
+    p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.recepcion.origenes.autorizar"));
+builder.Services.AddScoped<IOrigenesRecepcion>(sp => new OrigenesRecepcion(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
+builder.Services.AddScoped<IExcepcionesEntrega>(sp => new ExcepcionesEntrega(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
 var app = builder.Build();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

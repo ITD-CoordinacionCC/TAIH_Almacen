@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
@@ -23,7 +24,7 @@ public sealed class ConReplicaV2Attribute : FactAttribute
         if (Environment.GetEnvironmentVariable("ALMACEN_TEST_V2") != "1" ||
             string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ALMACEN_TEST_ESCRITURA")) ||
             string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ALMACEN_TEST_LECTURA")))
-            Skip = "Requiere una base de prueba v2 con migracion 003 y su replica.";
+            Skip = "Requiere una base de prueba v2 con migraciones hasta 016 y su replica.";
     }
 }
 
@@ -82,12 +83,16 @@ public class EntregasPrevistasReplicaTests
             preparar.Parameters.AddWithValue("clave_articulo", sufijo[..30]);
             await preparar.ExecuteNonQueryAsync();
             Assert.Equal(HttpStatusCode.Unauthorized, (await cliente.PostAsJsonAsync("/api/entregas-previstas", datos)).StatusCode);
-            var token = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.recepcion.gestionar")],
+            var token = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.recepcion.gestionar"), new Claim(JwtRegisteredClaimNames.Sub, actor.ToString())],
                 expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
             cliente.DefaultRequestHeaders.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
             Assert.Equal(HttpStatusCode.Created, (await cliente.PostAsJsonAsync("/api/entregas-previstas", datos)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await cliente.PostAsJsonAsync("/api/entregas-previstas", datos)).StatusCode);
-            Assert.Equal(HttpStatusCode.Conflict, (await cliente.PostAsJsonAsync("/api/entregas-previstas", datos with { Partidas = [new PartidaPrevista(articulo, 13m)] })).StatusCode);
+            using var conflicto = await cliente.PostAsJsonAsync("/api/entregas-previstas", datos with { Partidas = [new PartidaPrevista(articulo, 13m)] });
+            Assert.Equal(HttpStatusCode.Conflict, conflicto.StatusCode);
+            var excepcion = (await conflicto.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("excepcionId").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await cliente.PostAsJsonAsync($"/api/entregas-previstas/excepciones/{excepcion}/aclaracion",
+                new AclaracionEntrega(referencia,"Se conserva el pedido original","Pedido verificado"))).StatusCode);
             using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             HttpResponseMessage respuesta;
             do
@@ -164,6 +169,9 @@ public class EntregasPrevistasReplicaTests
         finally
         {
             await using var limpiar = principal.CreateCommand("""
+                BEGIN;
+                -- Mismo orden que abrir_inventario: evitar inversion durante pruebas paralelas.
+                LOCK TABLE almacen.existencia,almacen.movimiento,almacen.equipo_hospitalario IN ROW EXCLUSIVE MODE;
                 DELETE FROM almacen.recepcion_confirmacion_movimiento WHERE recepcion_id IN (@recepcion, @sin_confirmar);
                 DELETE FROM almacen.recepcion_confirmacion WHERE recepcion_id IN (@recepcion, @sin_confirmar);
                 DELETE FROM almacen.movimiento WHERE referencia_id IN (@recepcion, @sin_confirmar);
@@ -171,11 +179,13 @@ public class EntregasPrevistasReplicaTests
                 DELETE FROM almacen.recepcion_detalle WHERE recepcion_id IN (@recepcion, @sin_confirmar);
                 DELETE FROM almacen.recepcion WHERE id IN (@recepcion, @sin_confirmar);
                 DELETE FROM almacen.ubicacion WHERE id = @ubicacion;
+                DELETE FROM almacen.excepcion_entrega WHERE referencia = @referencia;
                 DELETE FROM almacen.entrega_prevista_detalle WHERE entrega_id IN (SELECT id FROM almacen.entrega_prevista WHERE referencia = @referencia);
                 DELETE FROM almacen.entrega_prevista WHERE referencia = @referencia;
                 DELETE FROM almacen.articulo WHERE id = @articulo;
                 DELETE FROM almacen.categoria WHERE id = @categoria;
                 DELETE FROM almacen.unidad_medida WHERE clave = @unidad;
+                COMMIT;
                 """);
             limpiar.Parameters.AddWithValue("recepcion", recepcion);
             limpiar.Parameters.AddWithValue("sin_confirmar", sinConfirmar);

@@ -1,0 +1,52 @@
+# Prueba local aislada. Requiere Python, .NET SDK, Docker Desktop y el Compose v2 saludable.
+# Lee la configuracion de Compose en memoria; nunca imprime contrasenas.
+# Crea y elimina SOLO una base nueva pendientes_recepcion_<UUID>; no toca hsp_almacen.
+import pathlib,subprocess as s,uuid,json,os,time,sys
+sys.stdout.reconfigure(encoding='utf-8')
+os.chdir(pathlib.Path(__file__).resolve().parents[1])
+build=s.run(['dotnet','build','TAIH_Almacen.Api.Test/TAIH_Almacen.Api.Test.csproj','-c','VerificacionPendientes','--verbosity','quiet'])
+if build.returncode:sys.exit(build.returncode)
+dc=['docker','compose','-f','compose.almacen-v2.yaml']
+cfg=json.loads(s.check_output(dc+['config','--format','json']))['services']
+db='pendientes_recepcion_'+uuid.uuid4().hex[:12]
+def sql(n,q,service='principal',check=True):
+ r=s.run(dc+['exec','-T',service,'psql','-XqAt','-v','ON_ERROR_STOP=1','-U','almacen_admin','-d',n],input=q.encode(),stdout=s.PIPE,stderr=s.PIPE)
+ if check and r.returncode:print(r.stderr.decode(errors='replace'));raise RuntimeError('Fallo SQL')
+ return r
+sql('postgres','CREATE DATABASE '+db)
+try:
+ m=pathlib.Path('TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones')
+ for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-6]_*.sql'))]:
+  sql(db,p.read_text(encoding='utf-8-sig'))
+ sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30); GRANT USAGE ON SCHEMA almacen TO almacen_lector,almacen_escritor; GRANT SELECT ON ALL TABLES IN SCHEMA almacen TO almacen_lector; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA almacen TO almacen_escritor; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA almacen TO almacen_escritor; REVOKE INSERT,UPDATE,DELETE ON almacen.tramite_caducidad,almacen.reposicion_canje,almacen.plan_inventario_fisico,almacen.captura_inventario_fisico,almacen.investigacion_conteo,almacen.reconteo_fisico,almacen.cierre_inventario_fisico,almacen.partida_cierre_inventario,almacen.origen_recepcion,almacen.excepcion_entrega FROM almacen_escritor;")
+ for name in ['prueba_reubicacion.sql','prueba_inspeccion_resguardo.sql','prueba_cuarentena.sql','prueba_caducidad.sql','prueba_tramite_caducidad.sql','prueba_cierre_inventario.sql','prueba_importacion_transferencia.sql']:
+  sql(db,pathlib.Path('infra/postgres/v2',name).read_text(encoding='utf-8-sig'))
+ z,a,l=[str(uuid.uuid4()) for _ in range(3)]
+ sql(db,f"""INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES('{z}','ZONA-CU09','CENTRAL');
+ INSERT INTO almacen.programa_resguardo VALUES('{z}',60,2,8,30,65,true,true,'responsable-demo');
+ INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida,controla_lote)
+ SELECT '{a}','ART-CU09','Prueba',id,'PZA',true FROM almacen.categoria WHERE clave='CURACION';
+ INSERT INTO almacen.lote(id,articulo_id,lote) VALUES('{l}','{a}','LOTE-CU09');
+ INSERT INTO almacen.existencia(articulo_id,lote_id,ubicacion_id,cantidad) VALUES('{a}','{l}','{z}',10);""")
+ def conn(service,user,key):
+  pw=cfg['principal']['environment'][key].replace('"','""')
+  return f'Host=127.0.0.1;Port={cfg[service]["ports"][0]["published"]};Database={db};Username={user};Password="{pw}"'
+ a=conn('principal','almacen_admin','POSTGRES_PASSWORD');e=conn('principal','almacen_escritor','ALMACEN_ESCRITOR_PASSWORD');l=conn('replica','almacen_lector','ALMACEN_LECTOR_PASSWORD')
+ env=dict(os.environ,ALMACEN_TEST_V2='1',ALMACEN_TEST_CU07='1',ALMACEN_TEST_CU08='1',ALMACEN_TEST_CU12='1',ALMACEN_TEST_CU13='1',ALMACEN_TEST_CU26='1',ALMACEN_TEST_CU27='1',ALMACEN_TEST_CU28='1',ALMACEN_TEST_CU29='1',ALMACEN_TEST_ORIGENES='1',ALMACEN_TEST_EXCEPCIONES='1',
+ ALMACEN_TEST_CU09_ZONA=z,ALMACEN_TEST_ESCRITURA=a,ALMACEN_TEST_LECTURA=l,ALMACEN_TEST_ESCRITURA_APLICACION=e,
+ ALMACEN_RECEPCION_TEST_ADMIN=a,ALMACEN_RECEPCION_TEST_ESCRITOR=e,ALMACEN_RECEPCION_TEST_LECTOR=l)
+ for n in range(40):
+  r=sql(db,"SELECT to_regclass('almacen.excepcion_entrega') IS NOT NULL",'replica',False)
+  if r.returncode==0 and r.stdout.strip()==b't':break
+  time.sleep(.25)
+ r=s.run(['dotnet','test','TAIH_Almacen.Api.Test','-c','VerificacionPendientes','--no-build','--logger','console;verbosity=normal'],env=env,stdout=s.PIPE,stderr=s.STDOUT)
+ out=r.stdout.decode(errors='replace')
+ for k,v in cfg['principal']['environment'].items():
+  if 'PASSWORD' in k and v:out=out.replace(v,'[oculto]')
+ if r.returncode:print('\n'.join(line for line in out.splitlines() if any(x in line for x in ['Exception','Expected:','Actual:','PL/pgSQL','line ','FAIL','Pruebas totales','Correcto:','Con error:']))[-7000:])
+ else:print(out[-1000:])
+ if r.returncode:raise RuntimeError('Fallo la regresion')
+ print('Siete scripts SQL de regresion aprobados')
+finally:
+ sql('postgres','DROP DATABASE '+db+' WITH (FORCE)')
+ print('Base temporal eliminada')
