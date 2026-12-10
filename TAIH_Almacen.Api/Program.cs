@@ -104,7 +104,22 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddScoped<ILecturaKardex, LecturaKardex>();
 builder.Services.AddScoped<IEscrituraApertura>(sp =>
     new EscrituraApertura(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
-builder.Services.AddAuthentication("Bearer").AddJwtBearer();
+builder.Services.AddAuthentication("Bearer").AddJwtBearer(opciones =>
+{
+    var seguridad = builder.Configuration["Seguridad:Url"];
+    if (string.IsNullOrWhiteSpace(seguridad))
+        return;
+
+    opciones.Authority = seguridad;
+    opciones.Audience = "hospital-api";
+    opciones.MapInboundClaims = false;
+    opciones.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+    opciones.TokenValidationParameters.ValidIssuer = "hospital-seguridad";
+    opciones.TokenValidationParameters.ValidAlgorithms = ["RS256"];
+    opciones.TokenValidationParameters.RoleClaimType = "rol";
+    opciones.TokenValidationParameters.NameClaimType = "sub";
+    opciones.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(30);
+});
 builder.Services.AddAuthorizationBuilder().AddPolicy("ConsultarInventario",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.inventario.leer"));
 builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarUbicaciones",
@@ -298,6 +313,11 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("CerrarFaltante",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.cerrar-faltante"));
 builder.Services.AddScoped<ICierreFaltanteSolicitud>(sp =>
     new CierreFaltanteSolicitud(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("ConsultarArticuloCatalogo",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.catalogo.leer"));
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Consultas.ILecturaArticuloCatalogo,
+    LecturaArticuloCatalogo>();
 
 var app = builder.Build();
 app.UseExceptionHandler();

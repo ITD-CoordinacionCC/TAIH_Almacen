@@ -26,7 +26,9 @@ public sealed class LecturaComprobanteSolicitud(NpgsqlDataSource replica) : ILec
                 ), '[]'::jsonb),
                 'partidas', COALESCE((
                     SELECT jsonb_agg(jsonb_build_object(
-                        'partidaSalidaId', d.id, 'clave', a.clave, 'lote', l.lote, 'ubicacion', u.clave, 'cantidad', d.cantidad
+                        'partidaSalidaId', d.id, 'clave', a.clave, 'lote', l.lote,
+                        'numeroLote', l.lote, 'fechaCaducidad', l.caducidad,
+                        'ubicacion', u.clave, 'cantidad', d.cantidad, 'cantidadSurtida', d.cantidad
                     ) ORDER BY a.clave, l.lote, u.clave, d.id)
                     FROM almacen.salida_detalle d
                     JOIN almacen.articulo a ON a.id = d.articulo_id

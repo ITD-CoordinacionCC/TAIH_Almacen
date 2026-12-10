@@ -365,27 +365,52 @@ public sealed class RecepcionSurtimientoHttpTests
         var presentacion = Guid.NewGuid();
         var primerBorrador = Guid.NewGuid();
         var segundoBorrador = Guid.NewGuid();
-        var area = Guid.NewGuid();
+        var area = Guid.Parse("00000000-0000-4000-8000-000000005109");
+        var lote = Guid.NewGuid();
+        var equipo = Guid.NewGuid();
+        var caducidad = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(365));
         var clave = $"CU38-{articulo:N}"[..20];
         await using (var preparar = db.CreateCommand("""
-            INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida)
-            SELECT @articulo,@clave,@clave,id,'PZA' FROM almacen.categoria LIMIT 1;
+            INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida,controla_lote,controla_caducidad)
+            SELECT @articulo,@clave,@clave,id,'PZA',true,true FROM almacen.categoria LIMIT 1;
+            INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida,tipo)
+            SELECT @equipo,@clave || '-EQ','Equipo de prueba',id,'PZA','EQUIPO' FROM almacen.categoria LIMIT 1;
             INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES (@ubicacion,@clave,'CENTRAL');
-            INSERT INTO almacen.existencia(id,articulo_id,ubicacion_id,cantidad)
-            VALUES (@existencia,@articulo,@ubicacion,350);
+            INSERT INTO almacen.lote(id,articulo_id,lote,caducidad)
+            VALUES (@lote,@articulo,'LOTE-CU38',@caducidad);
+            INSERT INTO almacen.equipo_hospitalario(articulo_id,numero_inventario,ubicacion_id)
+            VALUES (@equipo,'INV-ALM-TEST-' || @clave,@ubicacion);
+            INSERT INTO almacen.existencia(id,articulo_id,ubicacion_id,lote_id,cantidad)
+            VALUES (@existencia,@articulo,@ubicacion,@lote,350);
             INSERT INTO almacen.presentacion_articulo(id,articulo_id,clave,unidades_base)
             VALUES (@presentacion,@articulo,'CAJA-100',100);
-            INSERT INTO almacen.area_ref(area_id,clave,nombre,modulo)
-            VALUES (@area,@clave,'Farmacia de prueba','FARMACIA');
             """))
         {
             preparar.Parameters.AddWithValue("articulo", articulo);
             preparar.Parameters.AddWithValue("ubicacion", ubicacion);
             preparar.Parameters.AddWithValue("existencia", existencia);
             preparar.Parameters.AddWithValue("presentacion", presentacion);
-            preparar.Parameters.AddWithValue("area", area);
+            preparar.Parameters.AddWithValue("equipo", equipo);
+            preparar.Parameters.AddWithValue("lote", lote);
+            preparar.Parameters.AddWithValue("caducidad", caducidad);
             preparar.Parameters.AddWithValue("clave", clave);
             await preparar.ExecuteNonQueryAsync();
+        }
+
+        for (var intento = 0; intento < 20; intento++)
+        {
+            using var respuesta = await cliente.GetAsync($"/api/articulos/{clave}-EQ");
+            if (respuesta.StatusCode == HttpStatusCode.NotFound && intento < 19)
+            {
+                await Task.Delay(150);
+                continue;
+            }
+            respuesta.EnsureSuccessStatusCode();
+            var datos = (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+            Assert.Equal("articulo", datos.GetProperty("type").GetString());
+            Assert.Equal("EQUIPO", datos.GetProperty("attributes").GetProperty("tipo").GetString());
+            Assert.Equal(1m, datos.GetProperty("attributes").GetProperty("existencia").GetDecimal());
+            break;
         }
 
         const string solicitudes = "/api/solicitudes-insumos";
@@ -484,7 +509,11 @@ public sealed class RecepcionSurtimientoHttpTests
             break;
         }
         Assert.Equal(200m, comprobante.GetProperty("empaques")[0].GetProperty("UnidadesBase").GetDecimal());
-        var detalle = comprobante.GetProperty("partidas")[0].GetProperty("partidaSalidaId").GetGuid();
+        var partidaComprobante = comprobante.GetProperty("partidas")[0];
+        Assert.Equal("LOTE-CU38", partidaComprobante.GetProperty("numeroLote").GetString());
+        Assert.Equal(caducidad.ToString("yyyy-MM-dd"), partidaComprobante.GetProperty("fechaCaducidad").GetString());
+        Assert.Equal(200m, partidaComprobante.GetProperty("cantidadSurtida").GetDecimal());
+        var detalle = partidaComprobante.GetProperty("partidaSalidaId").GetGuid();
         var acuse = new DatosAcuseSalida([new(detalle, 199, 1, "Empaque danado")]);
         async Task<HttpResponseMessage> Acusar(Guid ambito)
         {
@@ -661,7 +690,7 @@ public sealed class RecepcionSurtimientoHttpTests
                 "almacen.transferencias.autorizar","almacen.transferencias.despachar","almacen.transferencias.recibir",
                 "almacen.solicitudes.reservar","almacen.solicitudes.despachar","almacen.lotes.retirar",
                 "almacen.sustituciones.gestionar","almacen.sustituciones.dictaminar","almacen.solicitudes.seguimiento.global","almacen.solicitudes.recibir",
-                "almacen.solicitudes.crear","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer"};
+                "almacen.solicitudes.crear","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer","almacen.catalogo.leer"};
             var usuario = Guid.TryParse(Request.Headers["X-Usuario-Prueba"].ToString(), out var actor)
                 ? actor : Usuario;
             var claims=permisos.Select(p=>new Claim("permiso",p)).Append(new Claim(ClaimTypes.NameIdentifier,usuario.ToString()));

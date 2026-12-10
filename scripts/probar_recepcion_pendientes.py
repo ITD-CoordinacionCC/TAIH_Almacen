@@ -45,6 +45,7 @@ try:
  assert rechazo_auditoria.returncode!=0 and b'Evento de bitacora operativa no permitido' in rechazo_auditoria.stderr
  for name in ['prueba_reubicacion.sql','prueba_inspeccion_resguardo.sql','prueba_cuarentena.sql','prueba_caducidad.sql','prueba_tramite_caducidad.sql','prueba_cierre_inventario.sql','prueba_importacion_transferencia.sql','prueba_sustitucion.sql']:
   sql(db,pathlib.Path('infra/postgres/v2',name).read_text(encoding='utf-8-sig'))
+ sql(db,pathlib.Path('infra/postgres/v2/habilitar-farmacia-central.sql').read_text(encoding='utf-8-sig'))
  z,a,l=[str(uuid.uuid4()) for _ in range(3)]
  sql(db,f"""INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES('{z}','ZONA-CU09','CENTRAL');
  INSERT INTO almacen.programa_resguardo VALUES('{z}',60,2,8,30,65,true,true,'responsable-demo');
