@@ -27,9 +27,17 @@ builder.Services.AddSingleton(_ =>
         throw new InvalidOperationException("Configura la conexión AlmacenLectura.");
     return NpgsqlDataSource.Create(conexion);
 });
-builder.Services.AddScoped<ILecturaInventario, LecturaInventario>();
+builder.Services.AddScoped<ILecturaInventario>(sp =>
+{
+    var replica = sp.GetRequiredService<NpgsqlDataSource>();
+    var unidad = builder.Configuration["Inventario:UnidadMedica"];
+    if (string.IsNullOrWhiteSpace(unidad))
+        throw new InvalidOperationException("Configura Inventario:UnidadMedica para la base v2.");
+    return new LecturaInventarioV2(replica, unidad);
+});
 builder.Services.AddScoped<ILecturaUbicaciones, LecturaUbicaciones>();
 builder.Services.AddScoped<ILecturaEntregasPrevistas, LecturaEntregasPrevistas>();
+builder.Services.AddScoped<ILecturaRecepciones, LecturaRecepciones>();
 builder.Services.AddKeyedSingleton<NpgsqlDataSource>("principal", (sp, key) =>
 {
     var conexion = builder.Configuration.GetConnectionString("AlmacenEscritura");
@@ -39,6 +47,9 @@ builder.Services.AddKeyedSingleton<NpgsqlDataSource>("principal", (sp, key) =>
 });
 builder.Services.AddScoped<IEscrituraUbicaciones>(sp =>
     new EscrituraUbicaciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
+builder.Services.AddScoped<IEscrituraRecepciones>(sp =>
+    new EscrituraRecepciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
 builder.Services.AddScoped<IEscrituraEntregasPrevistas>(sp =>
     new EscrituraEntregasPrevistas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));

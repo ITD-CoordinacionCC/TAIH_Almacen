@@ -1,6 +1,6 @@
 services:
   principal:
-    image: postgres:17
+    image: postgres:15
     environment:
       POSTGRES_DB: postgres
       POSTGRES_PASSWORD: ${ALMACEN_ADMIN_PASSWORD:?Define ALMACEN_ADMIN_PASSWORD}
@@ -10,16 +10,18 @@ services:
     ports:
       - "127.0.0.1:55432:5432"
     volumes:
-      - principal_v2:/var/lib/postgresql/data
+      - principal_equipo_v2:/var/lib/postgresql/data
       - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/Almacen_Hospitalario_v2.sql:/docker-entrypoint-initdb.d/01-almacen.sql:ro
       - ./infra/postgres/inicializar.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/002_entregas_previstas.sql:/docker-entrypoint-initdb.d/03-entregas-previstas.sql:ro
+      - ./infra/postgres/permisos_entregas_previstas.sql:/docker-entrypoint-initdb.d/04-permisos-entregas.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d hsp_almacen"]
       interval: 3s
       timeout: 3s
       retries: 30
   replica:
-    image: postgres:17
+    image: postgres:15
     user: postgres
     depends_on:
       principal:
@@ -29,7 +31,7 @@ services:
       PGDATA: /var/lib/postgresql/data/standby
     entrypoint: ["bash", "/opt/replica.sh"]
     volumes:
-      - replica_v2:/var/lib/postgresql/data
+      - replica_equipo_v2:/var/lib/postgresql/data
       - ./infra/postgres/replica.sh:/opt/replica.sh:ro
     ports:
       - "127.0.0.1:55433:5432"
@@ -40,5 +42,5 @@ services:
       retries: 30
 
 volumes:
-  principal_v2:
-  replica_v2:
+  principal_equipo_v2:
+  replica_equipo_v2:

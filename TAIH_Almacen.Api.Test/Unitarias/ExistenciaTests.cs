@@ -14,4 +14,12 @@ public class ExistenciaTests
         var saldo = new Existencia("GASA", null, "A1", fisico, reservado, bloqueado);
         Assert.Equal(esperado, saldo.Libre);
     }
+    [Fact]
+    public void NoSurtibleDistingueRetencionYOtrosBloqueos()
+    {
+        var saldo = new Existencia("GASA", null, "A1", 20m, 4m, 16m, 3m);
+        Assert.Equal(0m, saldo.Libre);
+        Assert.Equal(3m, saldo.Retenido);
+        Assert.Equal(13m, saldo.OtrosNoSurtibles);
+    }
 }

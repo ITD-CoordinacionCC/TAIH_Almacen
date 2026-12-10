@@ -1,0 +1,47 @@
+services:
+  principal:
+    image: postgres:15
+    command: ["postgres", "-c", "wal_level=replica", "-c", "wal_keep_size=128MB"]
+    environment:
+      POSTGRES_DB: hsp_almacen
+      POSTGRES_USER: almacen_admin
+      POSTGRES_PASSWORD: ${ALMACEN_ADMIN_PASSWORD:?Define ALMACEN_ADMIN_PASSWORD}
+      ALMACEN_LECTOR_PASSWORD: ${ALMACEN_LECTOR_PASSWORD:?Define ALMACEN_LECTOR_PASSWORD}
+      ALMACEN_ESCRITOR_PASSWORD: ${ALMACEN_ESCRITOR_PASSWORD:?Define ALMACEN_ESCRITOR_PASSWORD}
+      ALMACEN_REPLICA_PASSWORD: ${ALMACEN_REPLICA_PASSWORD:?Define ALMACEN_REPLICA_PASSWORD}
+    ports:
+      - "127.0.0.1:${ALMACEN_PUERTO_PRIMARIA:-55432}:5432"
+    volumes:
+      - principal_v2:/var/lib/postgresql/data
+      - ./infra/postgres/v2/inicializar.sh:/docker-entrypoint-initdb.d/10-almacen.sh:ro
+      - ./infra/postgres/v2/esquema.sql:/opt/almacen/esquema.sql:ro
+      - ./infra/postgres/v2/roles.sql:/opt/almacen/roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "almacen_admin", "-d", "hsp_almacen"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  replica:
+    image: postgres:15
+    entrypoint: ["bash", "/opt/almacen/replica.sh"]
+    environment:
+      PGDATA: /var/lib/postgresql/data/cluster
+      ALMACEN_REPLICA_PASSWORD: ${ALMACEN_REPLICA_PASSWORD:?Define ALMACEN_REPLICA_PASSWORD}
+    depends_on:
+      principal:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ALMACEN_PUERTO_REPLICA:-55433}:5432"
+    volumes:
+      - replica_v2:/var/lib/postgresql/data
+      - ./infra/postgres/v2/replica.sh:/opt/almacen/replica.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "almacen_lector", "-d", "hsp_almacen"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  principal_v2:
+  replica_v2:

@@ -13,13 +13,12 @@ public sealed class InventarioController(ISender mediador) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<Existencia>>> Consultar(
-        [FromQuery, Required] string almacen,
+        [FromQuery, Required] string unidad, [FromQuery, Required] string almacen,
         [FromQuery] string? clave, [FromQuery] string? lote, [FromQuery] string? ubicacion,
         [FromQuery] EstadoExistencia? estado, CancellationToken cancelacion)
     {
-        if (Request.Query.ContainsKey("unidad"))
-            return BadRequest("La base v2 identifica el almacén y la ubicación. Omite el filtro unidad.");
-        var consulta = new ConsultarInventario(almacen, clave, lote, ubicacion, estado);
-        return Ok(await mediador.Send(consulta, cancelacion));
+        var consulta = new ConsultarInventario(unidad, almacen, clave, lote, ubicacion, estado);
+        try { return Ok(await mediador.Send(consulta, cancelacion)); }
+        catch (UnidadInventarioDistintaException) { return BadRequest("La unidad no corresponde a esta base de inventario."); }
     }
 }

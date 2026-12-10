@@ -42,7 +42,7 @@ public class InventarioReplicaTests
         using var fabrica = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["ConnectionStrings:AlmacenLectura"] = lectura }));
+                new Dictionary<string, string?> { ["ConnectionStrings:AlmacenLectura"] = lectura, ["Inventario:UnidadMedica"] = "UNIDAD-PRUEBA" }));
             host.ConfigureServices(services => services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
                 "Bearer", options => options.TokenValidationParameters = new TokenValidationParameters
                 {
@@ -50,7 +50,7 @@ public class InventarioReplicaTests
                 }));
         });
         using var cliente = fabrica.CreateClient();
-        string ruta = $"/api/inventario?almacen=CENTRAL&clave={clave}";
+        string ruta = $"/api/inventario?unidad=UNIDAD-PRUEBA&almacen=CENTRAL&clave={clave}";
         Assert.Equal(HttpStatusCode.Unauthorized, (await cliente.GetAsync(ruta)).StatusCode);
         var token = new JwtSecurityToken("prueba", "almacen", [new Claim("permiso", "almacen.inventario.leer")],
             expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(llave, SecurityAlgorithms.HmacSha256));
