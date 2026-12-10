@@ -8,7 +8,7 @@ public sealed class SeleccionRotacion(NpgsqlDataSource replica) : ISeleccionRota
     {
         await using var cmd=replica.CreateCommand("""
             SELECT v.id,v.lote_id,v.ubicacion_id,l.caducidad,v.disponible,
-                   greatest(d.cantidad_autorizada-d.cantidad_surtida,0)
+                   greatest(d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada,0)
             FROM almacen.requisicion_detalle d JOIN almacen.requisicion_interna r ON r.id=d.requisicion_id
             JOIN almacen.articulo a ON a.id=d.articulo_id
             JOIN almacen.v_existencia_disponible v ON v.articulo_id=a.id
@@ -18,7 +18,7 @@ public sealed class SeleccionRotacion(NpgsqlDataSource replica) : ISeleccionRota
               AND EXISTS(SELECT FROM almacen.movimiento m WHERE m.articulo_id=v.articulo_id
                  AND m.lote_id IS NOT DISTINCT FROM v.lote_id AND m.ubicacion_id=v.ubicacion_id
                  AND m.tipo IN ('ENTRADA','TRASPASO_ENTRADA'))
-              AND v.disponible>0 AND d.cantidad_autorizada>d.cantidad_surtida
+              AND v.disponible>0 AND d.cantidad_autorizada > d.cantidad_surtida + d.cantidad_cerrada
               AND ((NOT a.controla_caducidad AND l.caducidad IS NULL) OR l.caducidad>almacen.fecha_operativa()+@dias)
             ORDER BY CASE WHEN a.controla_caducidad THEN l.caducidad END NULLS LAST,
               (SELECT min(m.ocurrido_en) FROM almacen.movimiento m WHERE m.articulo_id=v.articulo_id

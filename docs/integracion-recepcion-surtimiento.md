@@ -90,6 +90,24 @@ solo las combinaciones autorizadas de accion y entidad. Conserva la escritura
 de auditoria dentro de la transaccion de negocio. El rol escritor mantiene
 revocados INSERT, UPDATE, DELETE y TRUNCATE sobre `almacen.bitacora`.
 
+Las pruebas HTTP de surtimiento también cubren la competencia de dos
+solicitudes por el mismo saldo, el despacho por empaque, el comprobante,
+el acuse por área, la sustitución autorizada y la baja con disposición.
+
+## CU-17: cerrar el faltante de una partida
+
+Aplicar la migracion 020 despues de 019. En la consulta GET
+/api/solicitudes-insumos/{solicitudId}/faltantes, cada partida incluye
+partidaId. El responsable con permiso almacen.solicitudes.cerrar-faltante puede
+ejecutar POST /api/solicitudes-insumos/{solicitudId}/partidas/{partidaId}/cierre-faltante
+con un cuerpo como {"motivo":"El area ya no requiere el material"}.
+
+La operacion cierra todo el remanente autorizado de esa partida, libera sus
+reservas activas y conserva las salidas previas. El cierre queda registrado
+con responsable y fecha. Si se repite con el mismo motivo, devuelve el cierre
+previo. Un motivo diferente devuelve 409. El seguimiento muestra la cantidad
+como cancelada y la descuenta del pendiente.
+
 ## Verificacion reproducible
 
 Con Docker Compose v2 saludable y las credenciales en el .env local:
@@ -98,9 +116,9 @@ Con Docker Compose v2 saludable y las credenciales en el .env local:
 python scripts/probar_recepcion_pendientes.py
 ```
 
-Crea una base temporal independiente, instala v2 y 003 a 018, usa escritor en
+Crea una base temporal independiente, instala v2 y las migraciones 003 a 020, usa escritor en
 primaria y lector en replica y elimina solo esa base al terminar. No imprime
-contrasenas. Ejecuta las pruebas .NET en secuencia y ocho scripts SQL de regresion. Conserva las restricciones de bitacora y descarta las instrucciones de conexion fija de las migraciones antes de ejecutarlas en la base temporal.
+contrasenas. Ejecuta las pruebas .NET en secuencia y nueve scripts SQL de regresion. Para revisar problemas de concurrencia entre clases, ejecutar el mismo comando con --paralelo. Conserva las restricciones de bitacora y descarta las instrucciones de conexion fija de las migraciones antes de ejecutarlas en la base temporal.
 La actualizacion 017 tambien se prueba sobre una entrada previamente confirmada:
 conserva su saldo y movimiento, y rechaza una simulacion de doble entrada historica.
 

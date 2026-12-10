@@ -30,7 +30,7 @@ public sealed class ExcepcionesRotacion(NpgsqlDataSource principal) : IExcepcion
             JOIN almacen.articulo a ON a.id=e.articulo_id
             LEFT JOIN almacen.lote l ON l.id=e.lote_id
             WHERE d.id=@detalle AND r.estado IN ('AUTORIZADA','EN_SURTIDO') AND a.activo AND u.activo AND u.almacen='CENTRAL'
-              AND d.cantidad_autorizada-d.cantidad_surtida>=@cantidad
+              AND d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada>=@cantidad
               AND ((NOT a.controla_caducidad AND l.caducidad IS NULL) OR l.caducidad>almacen.fecha_operativa()+@dias)
             FOR UPDATE OF d,r,e
             """;

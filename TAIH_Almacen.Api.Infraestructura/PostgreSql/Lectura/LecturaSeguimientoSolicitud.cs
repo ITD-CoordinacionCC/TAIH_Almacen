@@ -16,11 +16,17 @@ public sealed class LecturaSeguimientoSolicitud(NpgsqlDataSource replica) : ILec
                 'partidas', COALESCE((
                     SELECT jsonb_agg(jsonb_build_object(
                         'clave', a.clave, 'solicitada', d.cantidad_solicitada,
+                        'clavePresentacion', d.clave_presentacion_solicitada,
+                        'empaquesSolicitados', d.empaques_solicitados,
+                        'unidadesPorEmpaque', d.unidades_por_empaque_solicitado,
                         'aprobada', d.cantidad_autorizada, 'despachada', d.cantidad_surtida,
                         'entregada', COALESCE((
-                            SELECT SUM(COALESCE(ac.aceptada, sd.cantidad))
+                            SELECT SUM(CASE WHEN ps.id IS NULL THEN COALESCE(ac.aceptada, sd.cantidad)
+                                ELSE round(COALESCE(ac.aceptada, sd.cantidad) *
+                                    ps.cantidad_original_equivalente / ps.cantidad_base_sustituta, 2) END)
                             FROM almacen.salida sx
                             JOIN almacen.salida_detalle sd ON sd.salida_id = sx.id
+                            LEFT JOIN almacen.propuesta_sustitucion ps ON ps.salida_id = sx.id
                             LEFT JOIN LATERAL (
                                 SELECT (linea ->> 'Aceptada')::numeric AS aceptada
                                 FROM almacen.bitacora b
@@ -31,13 +37,14 @@ public sealed class LecturaSeguimientoSolicitud(NpgsqlDataSource replica) : ILec
                                 ORDER BY b.id DESC LIMIT 1
                             ) ac ON true
                             WHERE sx.requisicion_id = s.id AND sx.tipo = 'SURTIMIENTO'
-                              AND sx.recibido_en IS NOT NULL AND sd.articulo_id = d.articulo_id
+                              AND sx.recibido_en IS NOT NULL
+                              AND ((ps.id IS NULL AND sd.articulo_id = d.articulo_id) OR ps.partida_id = d.id)
                         ), 0),
                         'cancelada', CASE WHEN s.estado = 'CANCELADA'
                             THEN GREATEST(COALESCE(d.cantidad_autorizada, 0) - d.cantidad_surtida, 0)
-                            ELSE 0 END,
+                            ELSE d.cantidad_cerrada END,
                         'pendiente', CASE WHEN s.estado IN ('CANCELADA', 'RECHAZADA') THEN 0
-                            ELSE GREATEST(COALESCE(d.cantidad_autorizada, 0) - d.cantidad_surtida, 0) END
+                            ELSE GREATEST(COALESCE(d.cantidad_autorizada, 0) - d.cantidad_surtida - d.cantidad_cerrada, 0) END
                     ) ORDER BY a.clave)
                     FROM almacen.requisicion_detalle d
                     JOIN almacen.articulo a ON a.id = d.articulo_id

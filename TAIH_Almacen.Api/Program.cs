@@ -287,6 +287,18 @@ builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Cons
 
 builder.Services.AddExceptionHandler<TAIH_Almacen.Api.ConflictosInventarioHandler>();
 builder.Services.AddProblemDetails();
+builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarSustitucion",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.sustituciones.gestionar"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("DictaminarSustitucion",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.sustituciones.dictaminar"));
+builder.Services.AddScoped<ISustituciones>(sp =>
+    new Sustituciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("CerrarFaltante",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.cerrar-faltante"));
+builder.Services.AddScoped<ICierreFaltanteSolicitud>(sp =>
+    new CierreFaltanteSolicitud(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
 var app = builder.Build();
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())

@@ -24,7 +24,7 @@ public sealed class RepartoExistencias(NpgsqlDataSource principal) : IRepartoExi
         await using (var bloqueo = Crear("""
             SELECT s.id FROM almacen.requisicion_interna s
             JOIN almacen.requisicion_detalle d ON d.requisicion_id = s.id
-            WHERE d.articulo_id = @articulo AND d.cantidad_autorizada > d.cantidad_surtida
+            WHERE d.articulo_id = @articulo AND d.cantidad_autorizada > d.cantidad_surtida + d.cantidad_cerrada
               AND s.estado IN ('AUTORIZADA','EN_SURTIDO','SURTIDA_PARCIAL')
             ORDER BY s.id FOR UPDATE OF s
             """))
@@ -47,7 +47,7 @@ public sealed class RepartoExistencias(NpgsqlDataSource principal) : IRepartoExi
         var demandas = new List<(Guid Id, string Folio, string Prioridad, DateTime? Fecha, decimal Pendiente)>();
         await using (var listar = Crear("""
             SELECT d.id, s.folio, s.prioridad, s.requerida_para,
-                   d.cantidad_autorizada - d.cantidad_surtida - COALESCE(r.total, 0)
+                   d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada - COALESCE(r.total, 0)
             FROM almacen.requisicion_detalle d
             JOIN almacen.requisicion_interna s ON s.id = d.requisicion_id
             LEFT JOIN LATERAL (
@@ -55,7 +55,7 @@ public sealed class RepartoExistencias(NpgsqlDataSource principal) : IRepartoExi
                 WHERE requisicion_detalle_id = d.id AND estado = 'ACTIVA'
             ) r ON true
             WHERE d.articulo_id = @articulo AND s.id = ANY(@solicitudes)
-              AND d.cantidad_autorizada - d.cantidad_surtida > COALESCE(r.total, 0)
+              AND d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada > COALESCE(r.total, 0)
             ORDER BY (s.prioridad = 'URGENTE') DESC, s.solicitado_en, s.id
             """))
         {

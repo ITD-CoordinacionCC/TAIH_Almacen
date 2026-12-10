@@ -2,7 +2,7 @@ using MediatR;
 
 namespace TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Comandos;
 
-public sealed record PartidaSolicitud(string Clave, decimal Cantidad);
+public sealed record PartidaSolicitud(string Clave, decimal Cantidad, string? ClavePresentacion = null);
 
 public sealed record RecibirSolicitudInsumos(
     Guid BorradorId,
@@ -60,6 +60,11 @@ public sealed class RecibirSolicitudInsumosHandler(IRegistroSolicitudesInsumos r
             p.Clave != p.Clave.Trim() || p.Cantidad <= 0 ||
             p.Cantidad > 9999999999.99m || decimal.Round(p.Cantidad, 2) != p.Cantidad))
             return "Las partidas requieren claves válidas y cantidades positivas de hasta dos decimales.";
+        if (solicitud.Partidas.Any(p => p.ClavePresentacion is { } clave &&
+            (solicitud.ModuloOrigen is not ("FARMACIA" or "FAR") || string.IsNullOrWhiteSpace(clave) ||
+             clave != clave.Trim() || clave.Length > 30 || decimal.Truncate(p.Cantidad) != p.Cantidad)))
+            return "La presentacion de Farmacia requiere una clave valida y una cantidad entera de empaques.";
+
         if (solicitud.Partidas.Select(p => p.Clave).Distinct(StringComparer.Ordinal).Count() != solicitud.Partidas.Count)
             return "Cada artículo solo puede aparecer una vez en la solicitud.";
         return null;

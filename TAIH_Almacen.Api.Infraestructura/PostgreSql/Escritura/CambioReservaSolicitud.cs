@@ -101,7 +101,7 @@ public sealed class CambioReservaSolicitud(NpgsqlDataSource principal) : ICambio
         await using (var saldo = Crear("""
             SELECT d.articulo_id, d.cantidad_surtida, COALESCE(r.total, 0),
                    CASE WHEN @cancelada THEN 0 ELSE GREATEST(
-                     COALESCE(d.cantidad_autorizada, 0) - d.cantidad_surtida - COALESCE(r.total, 0), 0) END
+                     COALESCE(d.cantidad_autorizada, 0) - d.cantidad_surtida - d.cantidad_cerrada - COALESCE(r.total, 0), 0) END
             FROM almacen.requisicion_detalle d
             LEFT JOIN LATERAL (
                 SELECT SUM(cantidad) AS total FROM almacen.reserva_inventario

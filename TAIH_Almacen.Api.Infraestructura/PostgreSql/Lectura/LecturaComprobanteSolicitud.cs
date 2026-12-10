@@ -13,6 +13,11 @@ public sealed class LecturaComprobanteSolicitud(NpgsqlDataSource replica) : ILec
             SELECT jsonb_build_object(
                 'folioSolicitud', s.folio, 'folioSalida', x.folio, 'areaDestinoId', x.area_destino_id,
                 'despachadoEn', x.salida_en, 'recibidoEn', x.recibido_en,
+                'sustitucion', (
+                    SELECT b.detalle FROM almacen.bitacora b
+                    WHERE b.entidad = 'salida' AND b.entidad_id = x.id AND b.accion = 'SUSTITUCION_DESPACHADA'
+                    ORDER BY b.id DESC LIMIT 1
+                ),
                 'empaques', COALESCE((
                     SELECT b.detalle -> 'Comprobante' -> 'Empaques'
                     FROM almacen.bitacora b WHERE b.entidad_id = x.id

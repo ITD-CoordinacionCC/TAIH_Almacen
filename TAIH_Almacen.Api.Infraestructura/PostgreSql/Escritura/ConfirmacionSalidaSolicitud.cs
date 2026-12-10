@@ -25,6 +25,7 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
             {
                 cmd.Parameters.AddWithValue("existencia", linea.ExistenciaId);
                 cmd.Parameters.AddWithValue("cantidad", linea.Cantidad);
+                cmd.Parameters.AddWithValue("presentacion", NpgsqlDbType.Uuid, (object?)linea.PresentacionId ?? DBNull.Value);
             }
             return cmd;
         }
@@ -99,13 +100,15 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
                 throw new DespachoInvalidoException("El despacho por empaque corresponde a solicitudes de Farmacia.");
 
             await using var equivalencia = Crear("""
-                SELECT p.clave, p.unidades_base
+                SELECT p.clave, COALESCE(d.unidades_por_empaque_solicitado, p.unidades_base)
                 FROM almacen.presentacion_articulo p
                 JOIN almacen.existencia e ON e.articulo_id = p.articulo_id
+                JOIN almacen.requisicion_detalle d ON d.articulo_id = e.articulo_id AND d.requisicion_id = @solicitud
                 WHERE p.id = @presentacion AND e.id = @existencia
+                  AND (d.clave_presentacion_solicitada IS NULL OR d.clave_presentacion_solicitada = p.clave)
                 FOR SHARE OF p
                 """, linea);
-            equivalencia.Parameters.AddWithValue("presentacion", presentacion);
+
             await using var lector = await equivalencia.ExecuteReaderAsync(ct);
             if (!await lector.ReadAsync(ct))
                 throw new DespachoInvalidoException("La presentacion no corresponde al articulo de la existencia.");
@@ -121,6 +124,11 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
 
         foreach (var linea in lineasBase)
         {
+            // La restriccion de existencias comprueba las reservas antes de cada descuento.
+            // Si el despacho falla, se revierten ambos cambios en la misma transaccion.
+            await using (var consumir = Crear(SqlConsumirReservas, linea))
+                await consumir.ExecuteNonQueryAsync(ct);
+
             await using var aplicar = Crear(SqlDespacharLinea, linea);
             if (await aplicar.ExecuteNonQueryAsync(ct) != 1)
                 throw new DespachoInvalidoException("La partida supera lo autorizado o el saldo elegible, o tiene una reserva vencida.");
@@ -129,11 +137,11 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
         decimal pendiente;
         await using (var cierre = Crear("""
             WITH saldo AS (
-                SELECT COALESCE(SUM(COALESCE(cantidad_autorizada, 0) - cantidad_surtida), 0) AS pendiente
+                SELECT COALESCE(SUM(COALESCE(cantidad_autorizada, 0) - cantidad_surtida - cantidad_cerrada), 0) AS pendiente
                 FROM almacen.requisicion_detalle WHERE requisicion_id = @solicitud
             )
             UPDATE almacen.requisicion_interna
-            SET estado = CASE WHEN saldo.pendiente = 0 THEN 'SURTIDA' ELSE 'SURTIDA_PARCIAL' END
+            SET estado = CASE WHEN saldo.pendiente = 0 AND NOT EXISTS (SELECT 1 FROM almacen.requisicion_detalle WHERE requisicion_id = @solicitud AND cantidad_cerrada > 0) THEN 'SURTIDA' ELSE 'SURTIDA_PARCIAL' END
             FROM saldo WHERE id = @solicitud RETURNING saldo.pendiente
             """))
             pendiente = (decimal)(await cierre.ExecuteScalarAsync(ct))!;
@@ -153,6 +161,25 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
         return comprobante;
     }
 
+    private const string SqlConsumirReservas = """
+        WITH propias AS (
+            SELECT r.id, r.cantidad, r.vence_en,
+                   COALESCE(SUM(r.cantidad) OVER (ORDER BY r.vence_en NULLS LAST, r.id
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS anterior
+            FROM almacen.reserva_inventario r
+            JOIN almacen.requisicion_detalle d ON d.id = r.requisicion_detalle_id
+            WHERE d.requisicion_id = @solicitud AND r.existencia_id = @existencia AND r.estado = 'ACTIVA'
+              AND d.articulo_id = (SELECT articulo_id FROM almacen.existencia WHERE id = @existencia)
+        )
+        UPDATE almacen.reserva_inventario r
+        SET estado = CASE WHEN @cantidad - p.anterior >= p.cantidad THEN 'CONSUMIDA' ELSE r.estado END,
+            cantidad = CASE WHEN @cantidad - p.anterior < p.cantidad
+                       THEN r.cantidad - (@cantidad - p.anterior) ELSE r.cantidad END
+        FROM propias p
+        WHERE r.id = p.id AND p.anterior < @cantidad
+          AND NOT EXISTS (SELECT 1 FROM propias WHERE vence_en <= now())
+        """;
+
     private const string SqlDespacharLinea = """
         WITH elegible AS (
             SELECT d.id AS partida, e.id, e.articulo_id, e.lote_id, e.ubicacion_id,
@@ -163,33 +190,21 @@ public sealed class ConfirmacionSalidaSolicitud(NpgsqlDataSource principal) : IC
             JOIN almacen.ubicacion u ON u.id = e.ubicacion_id
             LEFT JOIN almacen.lote l ON l.id = e.lote_id
             WHERE e.id = @existencia AND d.requisicion_id = @solicitud
-              AND d.cantidad_autorizada - d.cantidad_surtida >= @cantidad
+              AND (d.clave_presentacion_solicitada IS NULL OR @presentacion IS NOT NULL)
+              AND d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada >= @cantidad
               AND u.activo AND u.almacen = 'CENTRAL' AND a.activo
               AND (NOT a.controla_caducidad OR l.caducidad > CURRENT_DATE)
-        ), propias AS (
-            SELECT r.id, r.cantidad, r.vence_en,
-                   COALESCE(SUM(r.cantidad) OVER (ORDER BY r.vence_en NULLS LAST, r.id
-                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS anterior
-            FROM elegible e
-            JOIN almacen.reserva_inventario r ON r.requisicion_detalle_id = e.partida
-                 AND r.existencia_id = e.id AND r.estado = 'ACTIVA'
         ), saldo AS (
             UPDATE almacen.existencia x
             SET cantidad = x.cantidad - @cantidad, version = x.version + 1, actualizado_en = now()
             FROM elegible e
             WHERE x.id = e.id
-              AND NOT EXISTS (SELECT 1 FROM propias WHERE vence_en <= now())
-              AND e.cantidad - e.cuarentena - e.reservada
-                    + COALESCE((SELECT SUM(cantidad) FROM propias), 0) >= @cantidad
+              AND NOT EXISTS (
+                  SELECT 1 FROM almacen.reserva_inventario r WHERE r.requisicion_detalle_id = e.partida
+                    AND r.existencia_id = e.id AND r.estado = 'ACTIVA' AND r.vence_en <= now()
+              )
+              AND e.cantidad - e.cuarentena - e.reservada >= @cantidad
             RETURNING x.id, x.cantidad, e.partida, e.articulo_id, e.lote_id, e.ubicacion_id
-        ), consumir AS (
-            UPDATE almacen.reserva_inventario r
-            SET estado = CASE WHEN @cantidad - p.anterior >= p.cantidad THEN 'CONSUMIDA' ELSE r.estado END,
-                cantidad = CASE WHEN @cantidad - p.anterior < p.cantidad
-                           THEN r.cantidad - (@cantidad - p.anterior) ELSE r.cantidad END
-            FROM propias p CROSS JOIN saldo
-            WHERE r.id = p.id AND p.anterior < @cantidad
-            RETURNING r.id
         ), actualiza_partida AS (
             UPDATE almacen.requisicion_detalle d
             SET cantidad_surtida = d.cantidad_surtida + @cantidad

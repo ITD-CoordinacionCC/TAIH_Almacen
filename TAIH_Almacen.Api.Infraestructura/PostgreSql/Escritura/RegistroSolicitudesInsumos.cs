@@ -49,6 +49,28 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
             return new(EstadoSolicitudInsumos.ArticulosNoDisponibles,
                 Observacion: "Una o más claves de artículo no existen o no están activas.");
 
+        var factores = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var partida in solicitud.Partidas)
+        {
+            if (partida.ClavePresentacion is null)
+                continue;
+
+            await using var presentacion = new NpgsqlCommand("""
+                SELECT unidades_base FROM almacen.presentacion_articulo
+                WHERE articulo_id = @articulo AND clave = @clave FOR SHARE
+                """, conexion, transaccion);
+            presentacion.Parameters.AddWithValue("articulo", idsArticulos[partida.Clave]);
+            presentacion.Parameters.AddWithValue("clave", partida.ClavePresentacion);
+            if (await presentacion.ExecuteScalarAsync(cancelacion) is not decimal factor)
+                return new(EstadoSolicitudInsumos.ArticulosNoDisponibles,
+                    Observacion: "La presentacion no existe para el articulo indicado.");
+            if (factor * partida.Cantidad > 9999999999.99m)
+                return new(EstadoSolicitudInsumos.Invalida,
+                    Observacion: "La cantidad equivalente supera el limite de unidades base.");
+
+            factores.Add(partida.Clave, factor);
+        }
+
         await using var insertar = new NpgsqlCommand("""
             INSERT INTO almacen.requisicion_interna
                 (folio, area_solicitante_id, modulo_origen, solicitado_por, prioridad, requerida_para)
@@ -73,12 +95,20 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
         {
             await using var detalle = new NpgsqlCommand("""
                 INSERT INTO almacen.requisicion_detalle
-                    (requisicion_id, articulo_id, cantidad_solicitada)
-                VALUES (@requisicion, @articulo, @cantidad)
+                    (requisicion_id, articulo_id, cantidad_solicitada, clave_presentacion_solicitada,
+                     empaques_solicitados, unidades_por_empaque_solicitado)
+                VALUES (@requisicion, @articulo, @cantidad, @presentacion, @empaques, @factor)
                 """, conexion, transaccion);
             detalle.Parameters.AddWithValue("requisicion", id);
             detalle.Parameters.AddWithValue("articulo", idsArticulos[partida.Clave]);
-            detalle.Parameters.AddWithValue("cantidad", partida.Cantidad);
+            var tienePresentacion = factores.TryGetValue(partida.Clave, out var factor);
+            detalle.Parameters.AddWithValue("cantidad", tienePresentacion ? partida.Cantidad * factor : partida.Cantidad);
+            detalle.Parameters.AddWithValue("presentacion", NpgsqlTypes.NpgsqlDbType.Text,
+                (object?)partida.ClavePresentacion ?? DBNull.Value);
+            detalle.Parameters.AddWithValue("empaques", NpgsqlTypes.NpgsqlDbType.Numeric,
+                tienePresentacion ? (object)partida.Cantidad : DBNull.Value);
+            detalle.Parameters.AddWithValue("factor", NpgsqlTypes.NpgsqlDbType.Numeric,
+                tienePresentacion ? (object)factor : DBNull.Value);
             await detalle.ExecuteNonQueryAsync(cancelacion);
         }
 
@@ -116,19 +146,20 @@ public sealed class RegistroSolicitudesInsumos(NpgsqlDataSource principal) : IRe
         }
 
         await using var detalles = new NpgsqlCommand("""
-            SELECT a.clave, d.cantidad_solicitada
+            SELECT a.clave, COALESCE(d.empaques_solicitados, d.cantidad_solicitada), d.clave_presentacion_solicitada
             FROM almacen.requisicion_detalle d
             JOIN almacen.articulo a ON a.id = d.articulo_id
             WHERE d.requisicion_id = @id
             """, conexion, transaccion);
         detalles.Parameters.AddWithValue("id", id);
-        var partidas = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        var partidas = new Dictionary<string, PartidaSolicitud>(StringComparer.Ordinal);
         await using (var filas = await detalles.ExecuteReaderAsync(cancelacion))
             while (await filas.ReadAsync(cancelacion))
-                partidas.Add(filas.GetString(0), filas.GetDecimal(1));
+                partidas.Add(filas.GetString(0), new PartidaSolicitud(filas.GetString(0), filas.GetDecimal(1),
+                    filas.IsDBNull(2) ? null : filas.GetString(2)));
 
         igual = igual && partidas.Count == solicitud.Partidas.Count &&
-            solicitud.Partidas.All(p => partidas.TryGetValue(p.Clave, out var cantidad) && cantidad == p.Cantidad);
+            solicitud.Partidas.All(p => partidas.TryGetValue(p.Clave, out var anterior) && anterior == p);
         return igual
             ? new(EstadoSolicitudInsumos.Existente, id, folio)
             : new(EstadoSolicitudInsumos.Conflicto, Observacion: "El borrador ya se recibió con datos diferentes.");

@@ -24,29 +24,13 @@ Antes de dar CU-15 por verificado de extremo a extremo, ejecutar pruebas de inte
 ## CU-17: surtimiento parcial
 
 - Verificado por HTTP: dos despachos conservan sus comprobantes y completan el faltante.
-- Definir como registrar el cierre del faltante con motivo sin reducir la cantidad originalmente autorizada.
+- El cierre por partida se guarda con motivo, responsable, fecha y cantidad en la migracion 020. Aplicarla despues de 019 y asignar almacen.solicitudes.cerrar-faltante al responsable autorizado.
 
 ## CU-18: sustitucion autorizada
 
-- Definir la fuente oficial para la equivalencia entre articulos y presentaciones, su factor de conversion y vigencia.
-- Persistir la propuesta vinculada a la partida original y al folio, con el articulo y la presentacion sustitutos, cantidad, conformidad del area y dictamen cuando corresponda.
-- Registrar autores, fechas y motivos de las decisiones. La reserva y el despacho deben usar el sustituto solo tras la autorizacion.
-
-Decision CU-18: Almacen administra el catalogo de equivalencias aprobadas.
-El area solicitante registra su conformidad y un validador competente emite
-dictamen solo cuando la equivalencia lo requiere. El borrador
-`cu-18-equivalencias-borrador.sql` queda fuera de los scripts de arranque.
-Antes de publicarlo, definir los permisos por actor e integrar las operaciones
-en la API. Al crear una propuesta, verificar vigencia, coincidencia del
-articulo original, articulos distintos y cantidad equivalente dentro del
-faltante, en una transaccion que bloquee la partida.
-
-### Para retomar CU-18
-
-- Conectar en la API el catalogo, la propuesta, la conformidad del area y el dictamen.
-- Probar en PostgreSQL y Postman una sustitucion aprobada, una rechazada y una que siga esperando dictamen. Confirmar que solo la aprobada puede pasar a reserva y despacho.
-- Revisar el borrador SQL en una base temporal antes de incorporarlo a la migracion acordada.
-
+- La migracion 019 incorpora el catalogo de equivalencias y las propuestas con sus decisiones.
+- Consultar CU18-sustitucion-insumos.md para las rutas y la carga autorizada del catalogo.
+- Para habilitarlo en un entorno compartido, aplicar 019 despues de 018, registrar las equivalencias aprobadas y coordinar los permisos de gestion y dictamen.
 ## CU-19: confirmar salida y generar comprobante
 
 - Revalidar articulo, lote, cantidad, destino y vigencia de la reserva dentro de la transaccion del despacho.
@@ -79,3 +63,10 @@ faltante, en una transaccion que bloquee la partida.
 - El inicio guarda la trazabilidad en bitacora, libera reservas, retiene existencias actuales y deja un evento pendiente de publicacion.
 - El expediente permite consultar y confirmar cantidades por destino y cerrar con responsable y evidencia. La publicacion del evento y la escalacion automatica siguen pendientes.
 - Verificado en PostgreSQL con ROLLBACK: cu-32-bloqueo-retiro-borrador.sql impide aumentar el saldo y despachar un lote retirado incluso tras el cierre. La proteccion del borrador ya esta incorporada en 017_integracion_transferencias_retiros.sql; no ejecutar ambos scripts. El bloqueo persiste tras el cierre administrativo. Acordar un flujo separado para recibir fisicamente devoluciones del lote retirado sin reincorporarlas a disponible.
+
+## CU-38: requisicion por empaque de Farmacia
+
+- Migracion 021, posterior a 020. `POST /api/solicitudes-insumos` con modulo FARMACIA admite por partida `clave`, `cantidad` y el campo opcional `clavePresentacion`.
+- Sin presentacion, cantidad se expresa en unidades base. Con presentacion, cantidad es el numero entero de empaques. La clave de presentacion debe pertenecer al articulo.
+- Se conserva el factor de conversion acordado al recibir el pedido y se usa al despachar. Un reintento con las mismas partidas mantiene el folio aunque cambie el factor en catalogo.
+- Antes de probar con Farmacia, habilitar el area acordada y cargar las claves institucionales y las presentaciones aprobadas. Usar las credenciales y URL del ambiente compartido.

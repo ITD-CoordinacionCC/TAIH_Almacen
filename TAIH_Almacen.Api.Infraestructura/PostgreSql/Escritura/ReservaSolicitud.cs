@@ -35,7 +35,7 @@ public sealed class ReservaSolicitud(NpgsqlDataSource principal) : IReservaSolic
             SELECT e.id
             FROM almacen.existencia e
             JOIN almacen.requisicion_detalle d ON d.articulo_id = e.articulo_id
-            WHERE d.requisicion_id = @id AND d.cantidad_autorizada > d.cantidad_surtida
+            WHERE d.requisicion_id = @id AND d.cantidad_autorizada > d.cantidad_surtida + d.cantidad_cerrada
             ORDER BY e.id FOR UPDATE OF e
             """))
         {
@@ -50,11 +50,11 @@ public sealed class ReservaSolicitud(NpgsqlDataSource principal) : IReservaSolic
         await using (var asignar = Comando("""
             WITH partidas AS (
                 SELECT d.id, d.articulo_id,
-                       d.cantidad_autorizada - d.cantidad_surtida AS objetivo,
+                       d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada AS objetivo,
                        COALESCE((SELECT SUM(r.cantidad) FROM almacen.reserva_inventario r
                                  WHERE r.requisicion_detalle_id = d.id AND r.estado = 'ACTIVA'), 0) AS previa
                 FROM almacen.requisicion_detalle d
-                WHERE d.requisicion_id = @id AND d.cantidad_autorizada > d.cantidad_surtida
+                WHERE d.requisicion_id = @id AND d.cantidad_autorizada > d.cantidad_surtida + d.cantidad_cerrada
             ), opciones AS (
                 SELECT p.id AS partida_id, e.id AS existencia_id,
                        LEAST(e.disponible, GREATEST(p.objetivo - p.previa - COALESCE(

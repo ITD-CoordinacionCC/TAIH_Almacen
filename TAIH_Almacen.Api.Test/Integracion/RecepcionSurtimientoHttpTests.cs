@@ -207,6 +207,450 @@ public sealed class RecepcionSurtimientoHttpTests
             }
         }
     }
+    [ConIntegracionSurtimiento]
+    public async Task SustitucionRequiereDictamenYDespachaUnaVezConComprobanteOriginal()
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ADMIN")!);
+        using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:AlmacenEscritura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ESCRITOR"),
+                ["ConnectionStrings:AlmacenLectura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_LECTOR")
+            }));
+            host.ConfigureServices(services => services.AddAuthentication(o =>
+            {
+                o.DefaultAuthenticateScheme = "Integracion";
+                o.DefaultChallengeScheme = "Integracion";
+            }).AddScheme<AuthenticationSchemeOptions, Identidad>("Integracion", _ => {}));
+        });
+        using var cliente = app.CreateClient();
+        var ids = Enumerable.Range(0, 9).Select(_ => Guid.NewGuid()).ToArray();
+        var (original, sustituto, ubicacion, existencia, presentacion, equivalencia, solicitud, partida, operacion) =
+            (ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8]);
+        var folio = $"CU18-{solicitud:N}"[..20];
+        var claveOriginal = folio + "-ORI";
+        var claveSustituto = folio + "-SUS";
+        await using (var datos = db.CreateCommand("""
+            INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida)
+            SELECT x.id,x.clave,x.clave,c.id,'PZA'
+            FROM (VALUES (@original,@claveOriginal),(@sustituto,@claveSustituto)) x(id,clave)
+            CROSS JOIN (SELECT id FROM almacen.categoria LIMIT 1) c;
+            INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES (@ubicacion,@folio,'CENTRAL');
+            INSERT INTO almacen.existencia(id,articulo_id,ubicacion_id,cantidad)
+            VALUES (@existencia,@sustituto,@ubicacion,10);
+            INSERT INTO almacen.presentacion_articulo(id,articulo_id,clave,unidades_base)
+            VALUES (@presentacion,@sustituto,'CAJA-3',3);
+            INSERT INTO almacen.equivalencia_insumo(id,articulo_original_id,presentacion_sustituta_id,
+                unidades_originales_por_presentacion,requiere_dictamen,aprobado_por)
+            VALUES (@equivalencia,@original,@presentacion,2,true,@operador);
+            INSERT INTO almacen.requisicion_interna(id,folio,area_solicitante_id,modulo_origen,solicitado_por,estado)
+            VALUES (@solicitud,@folio,gen_random_uuid(),'QX',@operador,'AUTORIZADA');
+            INSERT INTO almacen.requisicion_detalle(id,requisicion_id,articulo_id,cantidad_solicitada,cantidad_autorizada)
+            VALUES (@partida,@solicitud,@original,5,5);
+            """))
+        {
+            datos.Parameters.AddWithValue("original", original);
+            datos.Parameters.AddWithValue("sustituto", sustituto);
+            datos.Parameters.AddWithValue("claveOriginal", claveOriginal);
+            datos.Parameters.AddWithValue("claveSustituto", claveSustituto);
+            datos.Parameters.AddWithValue("folio", folio);
+            datos.Parameters.AddWithValue("ubicacion", ubicacion);
+            datos.Parameters.AddWithValue("existencia", existencia);
+            datos.Parameters.AddWithValue("presentacion", presentacion);
+            datos.Parameters.AddWithValue("equivalencia", equivalencia);
+            datos.Parameters.AddWithValue("solicitud", solicitud);
+            datos.Parameters.AddWithValue("partida", partida);
+            datos.Parameters.AddWithValue("operador", Identidad.Usuario);
+            await datos.ExecuteNonQueryAsync();
+        }
+
+        const string ruta = "/api/sustituciones";
+        var propuesta = new DatosPropuestaSustitucion(partida, equivalencia, 2);
+        var despacho = new DatosDespachoSustitucion(operacion, existencia);
+        async Task<string> Proponer()
+        {
+            using var respuesta = await cliente.PostAsJsonAsync(ruta, propuesta);
+            Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
+            return ruta + "/" + (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+
+        var rechazada = await Proponer();
+        using (var respuesta = await cliente.PostAsJsonAsync(rechazada + "/conformidad",
+            new DatosDecisionSustitucion(false, "Registro de la respuesta", "Rechazo del área")))
+            Assert.Equal("RECHAZADA", (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("estado").GetString());
+        using (var respuesta = await cliente.PostAsJsonAsync(rechazada + "/despacho", despacho))
+            Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+
+        var vigente = await Proponer();
+        using (var respuesta = await cliente.PostAsJsonAsync(vigente + "/conformidad",
+            new DatosDecisionSustitucion(true, "Conformidad documentada", null)))
+            Assert.Equal("PENDIENTE_DE_VALIDACION", (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("estado").GetString());
+        using (var respuesta = await cliente.PostAsJsonAsync(vigente + "/despacho", despacho))
+            Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        using (var respuesta = await cliente.PostAsJsonAsync(vigente + "/dictamen",
+            new DatosDecisionSustitucion(true, "Dictamen aprobado", null)))
+            Assert.Equal("AUTORIZADA", (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("estado").GetString());
+
+        using var salida = await cliente.PostAsJsonAsync(vigente + "/despacho", despacho);
+        salida.EnsureSuccessStatusCode();
+        var salidaJson = await salida.Content.ReadFromJsonAsync<JsonElement>();
+        var folioSalida = salidaJson.GetProperty("folioSalida").GetString();
+        Assert.Equal(claveOriginal, salidaJson.GetProperty("claveOriginal").GetString());
+        Assert.Equal(claveSustituto, salidaJson.GetProperty("claveSustituta").GetString());
+        Assert.Equal(4m, salidaJson.GetProperty("cantidadOriginalEquivalente").GetDecimal());
+        Assert.Equal(6m, salidaJson.GetProperty("cantidadSustituta").GetDecimal());
+        using (var repetida = await cliente.PostAsJsonAsync(vigente + "/despacho", despacho))
+            Assert.Equal(folioSalida, (await repetida.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("folioSalida").GetString());
+        using (var distinta = await cliente.PostAsJsonAsync(vigente + "/despacho", despacho with { OperacionId = Guid.NewGuid() }))
+            Assert.Equal(HttpStatusCode.Conflict, distinta.StatusCode);
+
+        var rutaComprobante = $"/api/solicitudes-insumos/{folio}/comprobantes/{folioSalida}";
+        for (var intento = 0; intento < 20; intento++)
+        {
+            using var respuesta = await cliente.GetAsync(rutaComprobante);
+            if (respuesta.StatusCode == HttpStatusCode.NotFound && intento < 19)
+            {
+                await Task.Delay(150);
+                continue;
+            }
+            respuesta.EnsureSuccessStatusCode();
+            var comprobante = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(claveSustituto,
+                comprobante.GetProperty("sustitucion").GetProperty("claveSustituta").GetString());
+            break;
+        }
+
+        await using var verificar = db.CreateCommand("""
+            SELECT e.cantidad,d.cantidad_surtida,d.cantidad_autorizada,s.estado,
+                (SELECT count(*) FROM almacen.movimiento WHERE referencia_id=@operacion)
+            FROM almacen.existencia e
+            JOIN almacen.requisicion_detalle d ON d.id=@partida
+            JOIN almacen.requisicion_interna s ON s.id=d.requisicion_id
+            WHERE e.id=@existencia
+            """);
+        verificar.Parameters.AddWithValue("operacion", operacion);
+        verificar.Parameters.AddWithValue("existencia", existencia);
+        verificar.Parameters.AddWithValue("partida", partida);
+        await using var resultado = await verificar.ExecuteReaderAsync();
+        Assert.True(await resultado.ReadAsync());
+        Assert.Equal(4m, resultado.GetDecimal(0));
+        Assert.Equal(4m, resultado.GetDecimal(1));
+        Assert.Equal(5m, resultado.GetDecimal(2));
+        Assert.Equal("SURTIDA_PARCIAL", resultado.GetString(3));
+        Assert.Equal(1L, resultado.GetInt64(4));
+    }
+
+    [ConIntegracionSurtimiento]
+    public async Task ReservasCompitenPorSaldoYFarmaciaRecibeComprobantePorEmpaque()
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ADMIN")!);
+        using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:AlmacenEscritura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ESCRITOR"),
+                ["ConnectionStrings:AlmacenLectura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_LECTOR")
+            }));
+            host.ConfigureServices(services => services.AddAuthentication(o =>
+            {
+                o.DefaultAuthenticateScheme = "Integracion";
+                o.DefaultChallengeScheme = "Integracion";
+            }).AddScheme<AuthenticationSchemeOptions, Identidad>("Integracion", _ => {}));
+        });
+        using var cliente = app.CreateClient();
+        var articulo = Guid.NewGuid();
+        var ubicacion = Guid.NewGuid();
+        var existencia = Guid.NewGuid();
+        var presentacion = Guid.NewGuid();
+        var primerBorrador = Guid.NewGuid();
+        var segundoBorrador = Guid.NewGuid();
+        var area = Guid.NewGuid();
+        var clave = $"CU38-{articulo:N}"[..20];
+        await using (var preparar = db.CreateCommand("""
+            INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida)
+            SELECT @articulo,@clave,@clave,id,'PZA' FROM almacen.categoria LIMIT 1;
+            INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES (@ubicacion,@clave,'CENTRAL');
+            INSERT INTO almacen.existencia(id,articulo_id,ubicacion_id,cantidad)
+            VALUES (@existencia,@articulo,@ubicacion,350);
+            INSERT INTO almacen.presentacion_articulo(id,articulo_id,clave,unidades_base)
+            VALUES (@presentacion,@articulo,'CAJA-100',100);
+            INSERT INTO almacen.area_ref(area_id,clave,nombre,modulo)
+            VALUES (@area,@clave,'Farmacia de prueba','FARMACIA');
+            """))
+        {
+            preparar.Parameters.AddWithValue("articulo", articulo);
+            preparar.Parameters.AddWithValue("ubicacion", ubicacion);
+            preparar.Parameters.AddWithValue("existencia", existencia);
+            preparar.Parameters.AddWithValue("presentacion", presentacion);
+            preparar.Parameters.AddWithValue("area", area);
+            preparar.Parameters.AddWithValue("clave", clave);
+            await preparar.ExecuteNonQueryAsync();
+        }
+
+        const string solicitudes = "/api/solicitudes-insumos";
+        DatosSolicitudInsumos Pedido(Guid borrador, PartidaSolicitud partida)
+            => new(borrador, area, "FARMACIA", "NORMAL", [partida]);
+
+        async Task<ResultadoSolicitudInsumos> Registrar(DatosSolicitudInsumos datos)
+        {
+            using var respuesta = await cliente.PostAsJsonAsync(solicitudes, datos);
+            Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
+            return (await respuesta.Content.ReadFromJsonAsync<ResultadoSolicitudInsumos>())!;
+        }
+
+        var pedido = Pedido(primerBorrador, new(clave, 3, "CAJA-100"));
+        var pedidoPrimero = await Registrar(pedido);
+        var pedidoSegundo = await Registrar(Pedido(segundoBorrador, new(clave, 3, "CAJA-100")));
+        var pedidoEnPiezas = await Registrar(Pedido(Guid.NewGuid(), new(clave, 5)));
+        var primera = pedidoPrimero.Id!.Value;
+        var segunda = pedidoSegundo.Id!.Value;
+
+        using (var inexistente = await cliente.PostAsJsonAsync(solicitudes,
+            Pedido(Guid.NewGuid(), new(clave, 1, "NO-EXISTE"))))
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, inexistente.StatusCode);
+        using (var fraccion = await cliente.PostAsJsonAsync(solicitudes,
+            Pedido(Guid.NewGuid(), new(clave, 1.5m, "CAJA-100"))))
+            Assert.Equal(HttpStatusCode.BadRequest, fraccion.StatusCode);
+        using (var otroPedido = await cliente.PostAsJsonAsync(solicitudes, Pedido(primerBorrador, new(clave, 300))))
+            Assert.Equal(HttpStatusCode.Conflict, otroPedido.StatusCode);
+
+        await using (var prepararDespacho = db.CreateCommand("""
+            UPDATE almacen.requisicion_interna SET estado='AUTORIZADA' WHERE id IN (@primera,@segunda);
+            UPDATE almacen.requisicion_detalle SET cantidad_autorizada=cantidad_solicitada
+            WHERE requisicion_id IN (@primera,@segunda);
+            UPDATE almacen.presentacion_articulo SET unidades_base=120 WHERE id=@presentacion;
+            """))
+        {
+            prepararDespacho.Parameters.AddWithValue("primera", primera);
+            prepararDespacho.Parameters.AddWithValue("segunda", segunda);
+            prepararDespacho.Parameters.AddWithValue("presentacion", presentacion);
+            await prepararDespacho.ExecuteNonQueryAsync();
+        }
+
+        using (var repetido = await cliente.PostAsJsonAsync(solicitudes, pedido))
+        {
+            Assert.Equal(HttpStatusCode.OK, repetido.StatusCode);
+            Assert.Equal(primera, (await repetido.Content.ReadFromJsonAsync<ResultadoSolicitudInsumos>())!.Id);
+        }
+
+        await using (var cantidadBase = db.CreateCommand("""
+            SELECT cantidad_solicitada FROM almacen.requisicion_detalle WHERE requisicion_id=@pedido
+            """))
+        {
+            cantidadBase.Parameters.AddWithValue("pedido", pedidoEnPiezas.Id!.Value);
+            Assert.Equal(5m, await cantidadBase.ExecuteScalarAsync());
+        }
+
+        async Task<decimal> Reservar(Guid solicitud)
+        {
+            using var respuesta = await cliente.PostAsync($"/api/solicitudes-insumos/{solicitud}/reservas", null);
+            respuesta.EnsureSuccessStatusCode();
+            var resultado = await respuesta.Content.ReadFromJsonAsync<ResultadoReserva>();
+            return Assert.Single(resultado!.Partidas).Reservada;
+        }
+
+        var reservas = await Task.WhenAll(Reservar(primera), Reservar(segunda));
+        Assert.Equal(new[] { 50m, 300m }, reservas.Order().ToArray());
+        var ganadora = reservas[0] == 300m ? primera : segunda;
+        Assert.Equal(300m, await Reservar(ganadora));
+
+        var despacho = new DatosConfirmacionSalida(Guid.NewGuid(), [new(existencia, 2, presentacion)]);
+        var url = $"/api/solicitudes-insumos/{ganadora}/salidas";
+        using var registrada = await cliente.PostAsJsonAsync(url, despacho);
+        registrada.EnsureSuccessStatusCode();
+        var salida = await registrada.Content.ReadFromJsonAsync<ComprobanteDespacho>();
+        Assert.NotNull(salida);
+        Assert.Equal(200m, salida.Despachado);
+        Assert.Equal(100m, salida.Pendiente);
+        Assert.Equal(2m, Assert.Single(salida.Empaques!).Empaques);
+        using var repetida = await cliente.PostAsJsonAsync(url, despacho);
+        repetida.EnsureSuccessStatusCode();
+        Assert.Equal(salida.Folio, (await repetida.Content.ReadFromJsonAsync<ComprobanteDespacho>())!.Folio);
+
+        var rutaComprobante = $"/api/solicitudes-insumos/{(ganadora == primera ? pedidoPrimero.Folio : pedidoSegundo.Folio)}/comprobantes/{salida.Folio}";
+        JsonElement comprobante = default;
+        for (var intento = 0; intento < 20; intento++)
+        {
+            using var respuesta = await cliente.GetAsync(rutaComprobante);
+            if (respuesta.StatusCode == HttpStatusCode.NotFound && intento < 19)
+            {
+                await Task.Delay(150);
+                continue;
+            }
+            respuesta.EnsureSuccessStatusCode();
+            comprobante = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("attachment", respuesta.Content.Headers.ContentDisposition?.DispositionType);
+            break;
+        }
+        Assert.Equal(200m, comprobante.GetProperty("empaques")[0].GetProperty("UnidadesBase").GetDecimal());
+        var detalle = comprobante.GetProperty("partidas")[0].GetProperty("partidaSalidaId").GetGuid();
+        var acuse = new DatosAcuseSalida([new(detalle, 199, 1, "Empaque danado")]);
+        async Task<HttpResponseMessage> Acusar(Guid ambito)
+        {
+            using var peticion = new HttpRequestMessage(HttpMethod.Post, $"/api/salidas/{salida.Folio}/acuse");
+            peticion.Headers.Add("X-Area-Prueba", ambito.ToString());
+            peticion.Content = JsonContent.Create(acuse);
+            return await cliente.SendAsync(peticion);
+        }
+
+        using (var ajena = await Acusar(Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.NotFound, ajena.StatusCode);
+        using var acuseInicial = await Acusar(area);
+        acuseInicial.EnsureSuccessStatusCode();
+        var confirmacion = await acuseInicial.Content.ReadFromJsonAsync<ResultadoAcuse>();
+        Assert.Equal(199m, confirmacion!.Aceptada);
+        Assert.Equal(1m, confirmacion.Rechazada);
+        using var acuseRepetido = await Acusar(area);
+        acuseRepetido.EnsureSuccessStatusCode();
+        Assert.Equal(confirmacion, await acuseRepetido.Content.ReadFromJsonAsync<ResultadoAcuse>());
+
+        await using var verificar = db.CreateCommand("""
+            SELECT e.cantidad,e.reservada,
+                   (SELECT count(*) FROM almacen.movimiento WHERE referencia_id=@operacion),
+                   (SELECT count(*) FROM almacen.bitacora WHERE entidad_id=@operacion AND accion='ACUSE_SALIDA')
+            FROM almacen.v_existencia_disponible e WHERE e.id=@existencia
+            """);
+        verificar.Parameters.AddWithValue("operacion", despacho.OperacionId);
+        verificar.Parameters.AddWithValue("existencia", existencia);
+        await using var filas = await verificar.ExecuteReaderAsync();
+        Assert.True(await filas.ReadAsync());
+        Assert.Equal(150m, filas.GetDecimal(0));
+        Assert.Equal(150m, filas.GetDecimal(1));
+        Assert.Equal(1L, filas.GetInt64(2));
+        Assert.Equal(1L, filas.GetInt64(3));
+        await filas.DisposeAsync();
+
+        using var faltantes = await cliente.GetAsync($"/api/solicitudes-insumos/{ganadora}/faltantes");
+        faltantes.EnsureSuccessStatusCode();
+        var datosFaltante = await faltantes.Content.ReadFromJsonAsync<JsonElement>();
+        var partida = datosFaltante.GetProperty("partidas")[0].GetProperty("partidaId").GetGuid();
+        var rutaCierre = $"/api/solicitudes-insumos/{ganadora}/partidas/{partida}/cierre-faltante";
+        using (var sinMotivo = await cliente.PostAsJsonAsync(rutaCierre, new DatosCierreFaltante(" ")))
+            Assert.Equal(HttpStatusCode.BadRequest, sinMotivo.StatusCode);
+
+        var motivo = new DatosCierreFaltante("El area ya no requiere el resto");
+        using var cierre = await cliente.PostAsJsonAsync(rutaCierre, motivo);
+        cierre.EnsureSuccessStatusCode();
+        var detalleCierre = await cierre.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(300m, detalleCierre.GetProperty("autorizada").GetDecimal());
+        Assert.Equal(200m, detalleCierre.GetProperty("despachada").GetDecimal());
+        Assert.Equal(100m, detalleCierre.GetProperty("cerrada").GetDecimal());
+        Assert.Equal(0m, detalleCierre.GetProperty("pendiente").GetDecimal());
+
+        using var otroCierre = await cliente.PostAsJsonAsync(rutaCierre, motivo);
+        otroCierre.EnsureSuccessStatusCode();
+        Assert.Equal(detalleCierre.GetProperty("cerradaEn").GetString(),
+            (await otroCierre.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("cerradaEn").GetString());
+        using (var distinto = await cliente.PostAsJsonAsync(rutaCierre, new DatosCierreFaltante("Motivo distinto")))
+            Assert.Equal(HttpStatusCode.Conflict, distinto.StatusCode);
+        using (var posterior = await cliente.PostAsJsonAsync(url,
+            new DatosConfirmacionSalida(Guid.NewGuid(), [new(existencia, 1, presentacion)])))
+            Assert.Equal(HttpStatusCode.Conflict, posterior.StatusCode);
+
+        await using var saldoCierre = db.CreateCommand("""
+            SELECT e.cantidad,e.reservada,
+                (SELECT count(*) FROM almacen.bitacora WHERE entidad_id=@solicitud AND accion='FALTANTE_CERRADO'),
+                (SELECT count(*) FROM almacen.salida WHERE requisicion_id=@solicitud)
+            FROM almacen.v_existencia_disponible e WHERE e.id=@existencia
+            """);
+        saldoCierre.Parameters.AddWithValue("solicitud", ganadora);
+        saldoCierre.Parameters.AddWithValue("existencia", existencia);
+        await using var verCierre = await saldoCierre.ExecuteReaderAsync();
+        Assert.True(await verCierre.ReadAsync());
+        Assert.Equal(150m, verCierre.GetDecimal(0));
+        Assert.Equal(50m, verCierre.GetDecimal(1));
+        Assert.Equal(1L, verCierre.GetInt64(2));
+        Assert.Equal(1L, verCierre.GetInt64(3));
+
+    }
+
+    [ConIntegracionSurtimiento]
+    public async Task MermaRetenidaExigeOtroAutorizadorYUnaSolaBajaAntesDeDisponer()
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ADMIN")!);
+        using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:AlmacenEscritura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ESCRITOR")
+            }));
+            host.ConfigureServices(services => services.AddAuthentication(o =>
+            {
+                o.DefaultAuthenticateScheme = "Integracion";
+                o.DefaultChallengeScheme = "Integracion";
+            }).AddScheme<AuthenticationSchemeOptions, Identidad>("Integracion", _ => {}));
+        });
+        using var cliente = app.CreateClient();
+        var articulo = Guid.NewGuid();
+        var ubicacion = Guid.NewGuid();
+        var existencia = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var autorizador = Guid.NewGuid();
+        var clave = $"CU31-{articulo:N}"[..20];
+        await using (var preparar = db.CreateCommand("""
+            INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida)
+            SELECT @articulo,@clave,@clave,id,'PZA' FROM almacen.categoria LIMIT 1;
+            INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES (@ubicacion,@clave,'CENTRAL');
+            INSERT INTO almacen.existencia(id,articulo_id,ubicacion_id,cantidad)
+            VALUES (@existencia,@articulo,@ubicacion,10);
+            """))
+        {
+            preparar.Parameters.AddWithValue("articulo", articulo);
+            preparar.Parameters.AddWithValue("ubicacion", ubicacion);
+            preparar.Parameters.AddWithValue("existencia", existencia);
+            preparar.Parameters.AddWithValue("clave", clave);
+            await preparar.ExecuteNonQueryAsync();
+        }
+
+        const string url = "/api/mermas";
+        var autorizacion = new DatosBajaMerma("DICTAMEN-01");
+        var disposicion = new DatosDisposicionMerma("DESTRUCCION", "ACTA-01");
+        async Task<HttpResponseMessage> EnviarComo<T>(string ruta, T datos, Guid usuario)
+        {
+            using var peticion = new HttpRequestMessage(HttpMethod.Post, ruta);
+            peticion.Headers.Add("X-Usuario-Prueba", usuario.ToString());
+            peticion.Content = JsonContent.Create(datos);
+            return await cliente.SendAsync(peticion);
+        }
+
+        var reporte = new DatosReporteMerma(id, existencia, null, 2, "DANO", "Empaque danado");
+        using var registrada = await cliente.PostAsJsonAsync(url, reporte);
+        registrada.EnsureSuccessStatusCode();
+        Assert.Equal(2m, (await registrada.Content.ReadFromJsonAsync<MermaReportada>())!.CantidadRetenida);
+        using (var anticipada = await EnviarComo($"{url}/{id}/disposicion", disposicion, autorizador))
+            Assert.Equal(HttpStatusCode.Conflict, anticipada.StatusCode);
+        using (var propia = await cliente.PostAsJsonAsync($"{url}/{id}/autorizacion", autorizacion))
+            Assert.Equal(HttpStatusCode.Conflict, propia.StatusCode);
+
+        for (var intento = 0; intento < 2; intento++)
+        {
+            using var baja = await EnviarComo($"{url}/{id}/autorizacion", autorizacion, autorizador);
+            baja.EnsureSuccessStatusCode();
+            Assert.Equal("BAJA_AUTORIZADA", (await baja.Content.ReadFromJsonAsync<EstadoMerma>())!.Estado);
+        }
+
+        using var finalizada = await EnviarComo($"{url}/{id}/disposicion", disposicion, autorizador);
+        finalizada.EnsureSuccessStatusCode();
+        Assert.Equal("DISPUESTA", (await finalizada.Content.ReadFromJsonAsync<EstadoMerma>())!.Estado);
+
+        await using var verificar = db.CreateCommand("""
+            SELECT e.cantidad,e.cuarentena,
+                   (SELECT count(*) FROM almacen.movimiento WHERE referencia_id=@id AND tipo='MERMA'),
+                   (SELECT count(*) FROM almacen.bitacora WHERE entidad_id=@id
+                     AND accion IN ('MERMA_BAJA_AUTORIZADA','MERMA_DISPOSICION_REGISTRADA'))
+            FROM almacen.v_existencia_disponible e WHERE e.id=@existencia
+            """);
+        verificar.Parameters.AddWithValue("id", id);
+        verificar.Parameters.AddWithValue("existencia", existencia);
+        await using var filas = await verificar.ExecuteReaderAsync();
+        Assert.True(await filas.ReadAsync());
+        Assert.Equal(8m, filas.GetDecimal(0));
+        Assert.Equal(0m, filas.GetDecimal(1));
+        Assert.Equal(1L, filas.GetInt64(2));
+        Assert.Equal(2L, filas.GetInt64(3));
+    }
+
     public sealed class Identidad(IOptionsMonitor<AuthenticationSchemeOptions> opciones,ILoggerFactory logger,UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(opciones,logger,encoder)
     {
@@ -215,8 +659,14 @@ public sealed class RecepcionSurtimientoHttpTests
         {
             var permisos=new[]{"almacen.recepcion.gestionar","almacen.recepcion.origenes.autorizar",
                 "almacen.transferencias.autorizar","almacen.transferencias.despachar","almacen.transferencias.recibir",
-                "almacen.solicitudes.reservar","almacen.solicitudes.despachar","almacen.lotes.retirar"};
-            var claims=permisos.Select(p=>new Claim("permiso",p)).Append(new Claim(ClaimTypes.NameIdentifier,Usuario.ToString()));
+                "almacen.solicitudes.reservar","almacen.solicitudes.despachar","almacen.lotes.retirar",
+                "almacen.sustituciones.gestionar","almacen.sustituciones.dictaminar","almacen.solicitudes.seguimiento.global","almacen.solicitudes.recibir",
+                "almacen.solicitudes.crear","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer"};
+            var usuario = Guid.TryParse(Request.Headers["X-Usuario-Prueba"].ToString(), out var actor)
+                ? actor : Usuario;
+            var claims=permisos.Select(p=>new Claim("permiso",p)).Append(new Claim(ClaimTypes.NameIdentifier,usuario.ToString()));
+            if (Guid.TryParse(Request.Headers["X-Area-Prueba"].ToString(), out var area))
+                claims = claims.Append(new Claim("area_id", area.ToString()));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims,Scheme.Name)),Scheme.Name)));
         }
     }

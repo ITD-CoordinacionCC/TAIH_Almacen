@@ -9,12 +9,12 @@ public sealed class LecturaFaltantesSolicitud(NpgsqlDataSource replica) : ILectu
     {
         await using var comando = replica.CreateCommand("""
             SELECT s.folio, s.estado, d.articulo_id, d.cantidad_autorizada, d.cantidad_surtida,
-                   d.cantidad_autorizada - d.cantidad_surtida
+                   d.cantidad_autorizada - d.cantidad_surtida - d.cantidad_cerrada, d.id
             FROM almacen.requisicion_interna s
             LEFT JOIN almacen.requisicion_detalle d
               ON d.requisicion_id = s.id
              AND s.estado IN ('AUTORIZADA', 'EN_SURTIDO', 'SURTIDA_PARCIAL')
-             AND d.cantidad_autorizada > d.cantidad_surtida
+             AND d.cantidad_autorizada > d.cantidad_surtida + d.cantidad_cerrada
             WHERE s.id = @id
             ORDER BY d.articulo_id
             """);
@@ -29,7 +29,7 @@ public sealed class LecturaFaltantesSolicitud(NpgsqlDataSource replica) : ILectu
         do
         {
             if (!lector.IsDBNull(2))
-                partidas.Add(new(lector.GetGuid(2), lector.GetDecimal(3), lector.GetDecimal(4), lector.GetDecimal(5)));
+                partidas.Add(new(lector.GetGuid(2), lector.GetDecimal(3), lector.GetDecimal(4), lector.GetDecimal(5), lector.GetGuid(6)));
         } while (await lector.ReadAsync(ct));
         return new(folio, estado, partidas);
     }
