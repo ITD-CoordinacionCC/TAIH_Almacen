@@ -103,6 +103,6 @@ articulos inactivos o lotes vencidos. `otrosNoSurtibles` excluye la retencion.
 El estado filtra por cada componente positivo y `libre` coincide con la vista.
 Los cambios de la principal pueden tardar en llegar a la replica.
 
-Para el entorno antiguo de pruebas, configura `Inventario__Modelo=Anterior`;
-ese modo requiere su esquema anterior y no debe apuntar a la base v2. La
-configuracion de unidad no modifica la base de datos.
+La configuracion de unidad no modifica la base de datos. La API consulta unicamente el esquema v2.
+
+El `compose.yaml` del equipo tambien usa PostgreSQL 15, pero utiliza volumenes separados (`principal_equipo_v2` y `replica_equipo_v2`): sus credenciales y arranque son distintos. No alternes los dos Compose en un mismo proyecto sin revisar antes los servicios y los puertos.

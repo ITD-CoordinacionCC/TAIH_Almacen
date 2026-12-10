@@ -4,6 +4,7 @@ using TAIH_Almacen.Api.Presenters;
 using Npgsql;
 using TAIH_Almacen.Api.Infraestructura.PostgreSql.Lectura;
 using TAIH_Almacen.Api.Presenters.CasosUso.Inventario.Consultas;
+using TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Comandos;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
@@ -15,6 +16,10 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarUbicaciones",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.ubicaciones.gestionar"));
 builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarRecepcion",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.recepcion.gestionar"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarSolicitudes",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.crear"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("AutorizarSolicitudes",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.autorizar"));
 builder.Services.AddSingleton(_ =>
 {
     var conexion = builder.Configuration.GetConnectionString("AlmacenLectura");
@@ -24,11 +29,7 @@ builder.Services.AddSingleton(_ =>
 });
 builder.Services.AddScoped<ILecturaInventario>(sp =>
 {
-    var modelo = builder.Configuration["Inventario:Modelo"] ?? "V2";
     var replica = sp.GetRequiredService<NpgsqlDataSource>();
-    if (string.Equals(modelo, "Anterior", StringComparison.OrdinalIgnoreCase)) return new LecturaInventario(replica);
-    if (!string.Equals(modelo, "V2", StringComparison.OrdinalIgnoreCase))
-        throw new InvalidOperationException("Modelo de inventario no reconocido.");
     var unidad = builder.Configuration["Inventario:UnidadMedica"];
     if (string.IsNullOrWhiteSpace(unidad))
         throw new InvalidOperationException("Configura Inventario:UnidadMedica para la base v2.");
@@ -52,6 +53,10 @@ builder.Services.AddScoped<IEscrituraRecepciones>(sp =>
 
 builder.Services.AddScoped<IEscrituraEntregasPrevistas>(sp =>
     new EscrituraEntregasPrevistas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IRegistroSolicitudesInsumos>(sp =>
+    new RegistroSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IEvaluacionSolicitudesInsumos>(sp =>
+    new EvaluacionSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
 var app = builder.Build();
 app.UseAuthentication();

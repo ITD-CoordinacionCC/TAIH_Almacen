@@ -11,6 +11,7 @@ public sealed record ConsultarInventario(string Unidad, string Almacen, string? 
 public sealed record Existencia(string Clave, string? Lote, string Ubicacion, decimal Fisico,
     decimal Reservado, decimal NoSurtible, decimal Retenido = 0)
 {
+    public decimal Cuarentena => Retenido;
     public decimal Libre => Fisico - Reservado - NoSurtible;
     public decimal OtrosNoSurtibles => NoSurtible - Retenido;
 }
