@@ -11,7 +11,7 @@ public sealed record DatosSolicitudInsumos(
     Guid AreaSolicitanteId,
     string ModuloOrigen,
     string Prioridad,
-    IReadOnlyList<PartidaSolicitud> Partidas);
+    IReadOnlyList<PartidaSolicitud> Partidas, DateTimeOffset? RequeridaPara = null);
 
 [ApiController]
 [Authorize(Policy = "GestionarSolicitudes")]
@@ -30,15 +30,18 @@ public sealed class SolicitudesInsumosController(ISender mediador, ILogger<Solic
 
         var resultado = await mediador.Send(new RecibirSolicitudInsumos(
             datos.BorradorId, datos.AreaSolicitanteId, datos.ModuloOrigen,
-            solicitadoPor, datos.Prioridad, datos.Partidas), cancelacion);
+            solicitadoPor, datos.Prioridad, datos.Partidas, datos.RequeridaPara), cancelacion);
 
         if (resultado.Observacion is not null)
             logger.LogWarning("CU-14 borrador {BorradorId}: {Observacion}", datos.BorradorId, resultado.Observacion);
 
+        object respuesta = datos.ModuloOrigen == "URG"
+            ? new { data = new { type = "requisicion", attributes = new { folio = resultado.Folio } } }
+            : new { resultado.Id, resultado.Folio };
         return resultado.Estado switch
         {
-            EstadoSolicitudInsumos.Creada => StatusCode(201, new { resultado.Id, resultado.Folio }),
-            EstadoSolicitudInsumos.Existente => Ok(new { resultado.Id, resultado.Folio }),
+            EstadoSolicitudInsumos.Creada => StatusCode(201, respuesta),
+            EstadoSolicitudInsumos.Existente => Ok(respuesta),
             EstadoSolicitudInsumos.Invalida => BadRequest(new { resultado.Observacion }),
             EstadoSolicitudInsumos.AreaNoHabilitada or EstadoSolicitudInsumos.ArticulosNoDisponibles
                 => UnprocessableEntity(new { resultado.Observacion }),

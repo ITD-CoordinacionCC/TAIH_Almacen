@@ -10,6 +10,8 @@ base de Farmacia, Abasto ni Seguridad, ni se da por acordada una API externa.
 Sobre v2 con las migraciones 003 a 014 ya instaladas, aplicar en la **primaria**,
 en orden, `015_origenes_recepcion.sql` y `016_excepciones_entrega.sql` de
 `TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/`.
+Si incorpora tambien la rama de surtimiento, aplicar despues 017 conforme a
+la [guia de integracion](integracion-recepcion-surtimiento.md).
 No volver a ejecutar el esquema inicial ni la migracion 003 sobre las recepciones
 existentes. Los scripts son migraciones de una sola aplicacion, con transaccion.
 No eliminan recepciones, movimientos ni existencias historicas.
@@ -195,12 +197,12 @@ pedido original de 100, movimiento y saldo de 95 una vez y cinco pendientes.
 La prueba de CU-03 existente aclara su conflicto antes de confirmar. La de
 transferencias ahora registra y revisa el documento de origen antes de ingresar.
 
-En una base temporal aislada: 33 pruebas .NET aprobadas y siete scripts SQL
-aprobados, sin omisiones. Se eliminaron solo los datos de esa base temporal.
+Tras integrar surtimiento: 34 pruebas .NET y ocho scripts SQL aprobados en
+una base temporal aislada, sin omisiones. Se eliminaron solo los datos de esa base temporal.
 La solucion compila con cero errores usando una salida separada
-de las APIs ya abiertas. Al restaurar paquetes, NuGet reporto NU1903 para la
-dependencia existente `Microsoft.Bcl.Cryptography` 10.0.2; revisar su actualizacion
-antes de la entrega final. No se cambiaron paquetes como parte de CU-03/CU-07.
+de las APIs ya abiertas. La advertencia NU1903 detectada para `Microsoft.Bcl.Cryptography` 10.0.2 se
+corrigio posteriormente en la integracion con surtimiento, usando 10.0.16.
+Ver la [guia de integracion](integracion-recepcion-surtimiento.md).
 Las pruebas usan una identidad de prueba automatizada;
 no requieren que el usuario consiga un JWT manualmente.
 

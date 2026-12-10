@@ -1,0 +1,100 @@
+# Integracion de recepcion, inventario y surtimiento
+
+Ramas de origen: `feature/recepcion-inventario-fisico` (`b2e1711`) y
+`features/solicitudes-surtimiento-farmacia` (`3ca8ab4`).
+La integracion conserva sus servicios y permisos en Program.cs y los contratos
+de CU-35. Los datos y volumenes locales existentes no se reinicializan.
+
+## Una entrada por transferencia
+
+CU-07 captura la mercancia fisica por UUID del traslado, revisa su origen documental
+y permite clasificar lo recibido mediante CU-06. CU-04 confirma las cantidades
+aceptadas. CU-25 conserva su URL y sus DTO de entrada/salida, pero delega en esa
+misma confirmacion; ya no inserta directamente existencias ni movimientos.
+
+Recorrido para el receptor:
+
+1. `POST /api/recepciones/transferencias/{transferenciaId}` con folio y cantidades fisicas.
+2. `POST /api/recepciones/{recepcionId}/validacion` con aceptadas, rechazadas y retenidas.
+3. `POST /api/recepciones/{recepcionId}/origen/revision` con la revision documental.
+4. Confirmar por CU-04 **o** por `POST /api/transferencias-internas/{transferenciaId}/recepcion`.
+
+Si se usa CU-25 antes de esos pasos, responde 409 explicando el requisito.
+Sus cantidades aceptadas deben coincidir con CU-06. El UUID de traslado se usa
+como identificador de operacion cuando CU-25 realiza la primera confirmacion.
+Si CU-04 ya confirmo, CU-25 devuelve la conciliacion sin volver a incrementar.
+Repetir la misma solicitud conserva el resultado; cambiarla da conflicto.
+Los comandos bloquean traslado antes que recepcion para serializar ambos caminos.
+
+La confirmacion actualiza cantidades recibidas, estado RECIBIDA/CONCILIADA y un
+evento pendiente de conciliacion en la misma transaccion que el saldo y sus
+movimientos. Recibir 18 de 20 deja una diferencia abierta de dos. El evento no
+se presenta como una notificacion entregada: faltan publicador y acuerdo externo.
+
+CU-24 guarda `ubicacion.almacen` como origen/destino; los IDs de ubicacion
+concretos permanecen en su autorizacion. Evita confundir la clave de un estante
+con la clave del almacen. La prueba local sigue limitada a CENTRAL de
+UNIDAD-PRUEBA. Las ubicaciones de la misma CENTRAL se mueven por reubicacion,
+no por CU-24. No se crearon subalmacenes ni inventario de Farmacia; el esquema
+actual solo enumera CENTRAL/FARMACIA y los demas destinos siguen por acordar.
+
+Las recepciones CU-25 historicas sin vinculo CU-07 conservan su comprobante y
+sus reintentos, sin generar entradas nuevas. Un traslado ya recibido por ese
+camino no puede volver a importarse como una recepcion nueva CU-07.
+
+## Migracion 017 y lotes retirados
+
+Aplicar `017_integracion_transferencias_retiros.sql` en la primaria despues de
+las migraciones 003 a 016. Se instala aparte del esquema v2 original.
+Para una base que ya tenga parte de las migraciones, identificar las faltantes;
+no repetir 003 ni reinicializar el esquema sobre sus movimientos existentes.
+
+017 normaliza origen/destino historicos solo cuando hay autorizacion con IDs
+verificables. Sincroniza metadatos de transferencias CU-07 ya confirmadas sin
+repetir entradas, movimientos ni eventos historicos. Si detecta que una
+transferencia ya tiene entrada por ambos caminos, aborta la migracion completa
+para conciliar; no resta cantidades automaticamente.
+
+Incorpora la proteccion de CU-32 que antes estaba solo como borrador. Un lote
+con RETIRO_LOTE_INICIADO no puede aumentar existencias ni generar SALIDA o
+TRASPASO_SALIDA, aunque el expediente se haya cerrado. Las bajas siguen siendo
+posibles. Los conflictos de inventario se devuelven como 409, no como 500.
+Una transferencia con faltantes impide cerrar el retiro hasta conciliarla.
+La devolucion fisica de un lote retirado sin reponer disponible sigue requiriendo
+el flujo acordado con el equipo; no se habilita por cerrar el expediente.
+
+El archivo `docs/cu-32-bloqueo-retiro-borrador.sql` se conserva como antecedente;
+**no ejecutarlo ademas de 017**. El borrador de equivalencias CU-18 sigue fuera
+de las migraciones: su API y reglas pendientes estan documentadas por su responsable.
+Esta integracion no convierte los casos pendientes del compañero en terminados.
+
+## Verificacion reproducible
+
+Con Docker Compose v2 saludable y las credenciales en el .env local:
+
+```text
+python scripts/probar_recepcion_pendientes.py
+```
+
+Crea una base temporal independiente, instala v2 y 003 a 017, usa escritor en
+primaria y lector en replica y elimina solo esa base al terminar. No imprime
+contrasenas. Ejecuta 34 pruebas .NET y ocho scripts SQL de regresion.
+La actualizacion 017 tambien se prueba sobre una entrada previamente confirmada:
+conserva su saldo y movimiento, y rechaza una simulacion de doble entrada historica.
+
+La prueba nueva `RecepcionSurtimientoHttpTests` cubre confirmacion CU-25 primero,
+CU-04 primero y ambos simultaneos; bloquea omitir la revision documental; verifica
+una entrada de 18, dos faltantes, reimportacion y reintentos con datos distintos;
+reserva ocho y surte ocho una sola vez, dejando diez. Comprueba que los lotes
+retirados impiden nuevas entradas por HTTP y despachos por SQL incluso tras el
+cierre, y que el fallo conserva el saldo.
+
+Se actualizo Microsoft.Bcl.Cryptography a 10.0.16, version corregida indicada en
+https://github.com/advisories/GHSA-jhxf-6qff-p2jg. La revision NuGet con dependencias
+transitivas no reporta paquetes vulnerables al realizar esta integracion.
+
+Para compartir el entorno, cada compañero actualiza develop, restaura NuGet,
+conserva sus secretos locales y aplica solo las migraciones que le falten. El
+Compose y los puertos siguen siendo los de README_Almacen_v2.md. No compartir
+.env ni eliminar volumenes. Los acuerdos externos pendientes continuan en
+`docs/pendientes-base-datos.md`.

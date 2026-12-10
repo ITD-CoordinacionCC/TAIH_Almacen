@@ -16,9 +16,22 @@ def sql(n,q,service='principal',check=True):
 sql('postgres','CREATE DATABASE '+db)
 try:
  m=pathlib.Path('TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones')
- for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-6]_*.sql'))]:
-  sql(db,p.read_text(encoding='utf-8-sig'))
- sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30); GRANT USAGE ON SCHEMA almacen TO almacen_lector,almacen_escritor; GRANT SELECT ON ALL TABLES IN SCHEMA almacen TO almacen_lector; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA almacen TO almacen_escritor; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA almacen TO almacen_escritor; REVOKE INSERT,UPDATE,DELETE ON almacen.tramite_caducidad,almacen.reposicion_canje,almacen.plan_inventario_fisico,almacen.captura_inventario_fisico,almacen.investigacion_conteo,almacen.reconteo_fisico,almacen.cierre_inventario_fisico,almacen.partida_cierre_inventario,almacen.origen_recepcion,almacen.excepcion_entrega FROM almacen_escritor;")
+ for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-7]_*.sql'))]:
+  if p.name.startswith('017_'):
+   sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30);")
+   previa,posterior=pathlib.Path('infra/postgres/v2/prueba_actualizacion017.sql').read_text(encoding='utf-8-sig').split('-- DESPUES_DE_017')
+   sql(db,previa)
+   sql(db,"""INSERT INTO almacen.movimiento(tipo,articulo_id,ubicacion_id,cantidad,saldo_resultante,referencia_tipo,referencia_id,usuario_id)
+      SELECT 'TRASPASO_ENTRADA',e.articulo_id,e.ubicacion_id,18,18,'TRANSFERENCIA',t.id,t.registrado_por
+      FROM almacen.existencia e JOIN almacen.articulo a ON a.id=e.articulo_id CROSS JOIN almacen.transferencia t
+      WHERE a.clave='TEST-UPGRADE017' AND t.folio='TEST-UPGRADE017';""")
+   rechazo=sql(db,p.read_text(encoding='utf-8-sig'),check=False)
+   assert rechazo.returncode!=0 and b'conciliar antes' in rechazo.stderr,'017 debe rechazar entradas historicas duplicadas'
+   sql(db,"DELETE FROM almacen.movimiento WHERE referencia_tipo='TRANSFERENCIA' AND referencia_id=(SELECT id FROM almacen.transferencia WHERE folio='TEST-UPGRADE017')")
+   sql(db,p.read_text(encoding='utf-8-sig'))
+   sql(db,posterior)
+  else:sql(db,p.read_text(encoding='utf-8-sig'))
+ sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30) ON CONFLICT(unica) DO NOTHING; GRANT USAGE ON SCHEMA almacen TO almacen_lector,almacen_escritor; GRANT SELECT ON ALL TABLES IN SCHEMA almacen TO almacen_lector; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA almacen TO almacen_escritor; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA almacen TO almacen_escritor; REVOKE INSERT,UPDATE,DELETE ON almacen.tramite_caducidad,almacen.reposicion_canje,almacen.plan_inventario_fisico,almacen.captura_inventario_fisico,almacen.investigacion_conteo,almacen.reconteo_fisico,almacen.cierre_inventario_fisico,almacen.partida_cierre_inventario,almacen.origen_recepcion,almacen.excepcion_entrega FROM almacen_escritor;")
  for name in ['prueba_reubicacion.sql','prueba_inspeccion_resguardo.sql','prueba_cuarentena.sql','prueba_caducidad.sql','prueba_tramite_caducidad.sql','prueba_cierre_inventario.sql','prueba_importacion_transferencia.sql']:
   sql(db,pathlib.Path('infra/postgres/v2',name).read_text(encoding='utf-8-sig'))
  z,a,l=[str(uuid.uuid4()) for _ in range(3)]
@@ -32,7 +45,7 @@ try:
   pw=cfg['principal']['environment'][key].replace('"','""')
   return f'Host=127.0.0.1;Port={cfg[service]["ports"][0]["published"]};Database={db};Username={user};Password="{pw}"'
  a=conn('principal','almacen_admin','POSTGRES_PASSWORD');e=conn('principal','almacen_escritor','ALMACEN_ESCRITOR_PASSWORD');l=conn('replica','almacen_lector','ALMACEN_LECTOR_PASSWORD')
- env=dict(os.environ,ALMACEN_TEST_V2='1',ALMACEN_TEST_CU07='1',ALMACEN_TEST_CU08='1',ALMACEN_TEST_CU12='1',ALMACEN_TEST_CU13='1',ALMACEN_TEST_CU26='1',ALMACEN_TEST_CU27='1',ALMACEN_TEST_CU28='1',ALMACEN_TEST_CU29='1',ALMACEN_TEST_ORIGENES='1',ALMACEN_TEST_EXCEPCIONES='1',
+ env=dict(os.environ,ALMACEN_TEST_INTEGRACION='1',ALMACEN_TEST_V2='1',ALMACEN_TEST_CU07='1',ALMACEN_TEST_CU08='1',ALMACEN_TEST_CU12='1',ALMACEN_TEST_CU13='1',ALMACEN_TEST_CU26='1',ALMACEN_TEST_CU27='1',ALMACEN_TEST_CU28='1',ALMACEN_TEST_CU29='1',ALMACEN_TEST_ORIGENES='1',ALMACEN_TEST_EXCEPCIONES='1',
  ALMACEN_TEST_CU09_ZONA=z,ALMACEN_TEST_ESCRITURA=a,ALMACEN_TEST_LECTURA=l,ALMACEN_TEST_ESCRITURA_APLICACION=e,
  ALMACEN_RECEPCION_TEST_ADMIN=a,ALMACEN_RECEPCION_TEST_ESCRITOR=e,ALMACEN_RECEPCION_TEST_LECTOR=l)
  for n in range(40):
@@ -46,7 +59,7 @@ try:
  if r.returncode:print('\n'.join(line for line in out.splitlines() if any(x in line for x in ['Exception','Expected:','Actual:','PL/pgSQL','line ','FAIL','Pruebas totales','Correcto:','Con error:']))[-7000:])
  else:print(out[-1000:])
  if r.returncode:raise RuntimeError('Fallo la regresion')
- print('Siete scripts SQL de regresion aprobados')
+ print('Ocho scripts SQL aprobados, incluida actualizacion 017 con datos previos y rechazo de duplicados historicos')
 finally:
  sql('postgres','DROP DATABASE '+db+' WITH (FORCE)')
  print('Base temporal eliminada')

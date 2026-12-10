@@ -173,3 +173,10 @@ La [guia de excepciones y origen documental](docs/CU03-CU07-excepciones-origenes
 explica las migraciones 015 y 016, el seguimiento de referencias en excepcion,
 la aclaracion con evidencia, donaciones, canjes y revision documental de transferencias.
 Incluye permisos, pruebas y acuerdos externos todavia pendientes.
+
+
+## Integracion con solicitudes y surtimiento
+
+Ver [integracion y migracion 017](docs/integracion-recepcion-surtimiento.md) antes
+de combinar CU-07 y CU-25. Ambos usan una sola confirmacion de inventario.
+La guia incluye instalacion sin borrar datos y pruebas conjuntas reproducibles.
