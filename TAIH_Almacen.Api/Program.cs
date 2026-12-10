@@ -58,6 +58,11 @@ builder.Services.AddScoped<IRegistroSolicitudesInsumos>(sp =>
 builder.Services.AddScoped<IEvaluacionSolicitudesInsumos>(sp =>
     new EvaluacionSolicitudesInsumos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 
+builder.Services.AddAuthorizationBuilder().AddPolicy("ReservarInventario",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.solicitudes.reservar"));
+builder.Services.AddScoped<IReservaSolicitud>(sp =>
+    new ReservaSolicitud(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+
 var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
