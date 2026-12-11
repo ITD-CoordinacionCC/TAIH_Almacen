@@ -1,0 +1,41 @@
+# Complementa compose.almacen-v2.yaml; reutiliza sus servicios y volumenes.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: taih-almacen-local:develop
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://127.0.0.1:8081
+      AccesoLocal__Habilitado: "true"
+      AccesoLocal__TrabajoSocialTemporal: "${ALMACEN_TS_TEMPORAL:-false}"
+      Seguridad__Url: ""
+      Inventario__UnidadMedica: UNIDAD-PRUEBA
+      ConnectionStrings__AlmacenEscritura: 'Host=principal;Port=5432;Database=${ALMACEN_BASE_APLICACION:?Selecciona la base de pruebas};Username=almacen_escritor;Password="${ALMACEN_ESCRITOR_PASSWORD}"'
+      ConnectionStrings__AlmacenLectura: 'Host=replica;Port=5432;Database=${ALMACEN_BASE_APLICACION:?Selecciona la base de pruebas};Username=almacen_lector;Password="${ALMACEN_LECTOR_PASSWORD}"'
+    ports:
+      - "127.0.0.1:${ALMACEN_API_PUERTO:-5080}:8080"
+      - "127.0.0.1:${ALMACEN_WEB_PUERTO:-5081}:8080"
+    depends_on:
+      principal:
+        condition: service_healthy
+      replica:
+        condition: service_healthy
+    restart: unless-stopped
+  frontend:
+    image: nginx:stable-alpine
+    # El frontend Razor se publica con la API. El proxy comparte su red y conecta
+    # por loopback; el emisor de pruebas mantiene su restriccion de acceso local.
+    network_mode: service:api
+    volumes:
+      - ./infra/nginx/almacen-local.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/salud"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped

@@ -1,0 +1,10 @@
+# Proxy publico limitado a crear solicitudes y consultar un folio.
+services:
+  acceso-ts:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:5082:8080"
+    volumes:
+      - ./infra/nginx/trabajo-social.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./TestResults/api-local/ts-temporal:/etc/nginx/ts-temporal:ro
+    restart: unless-stopped

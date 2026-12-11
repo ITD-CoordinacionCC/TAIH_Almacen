@@ -1,0 +1,14 @@
+**/bin
+**/obj
+.git
+.env
+**/*.env
+**/*token*.txt
+**/*.dump
+**/*.docx
+**/*.zip
+TestResults
+TAIH_Almacen.Api.Test
+.agents
+.codex
+.aws

@@ -26,19 +26,26 @@ public sealed class AccesoLocal
         if (contexto.Connection.RemoteIpAddress is not { } ip || !IPAddress.IsLoopback(ip))
             return Task.FromResult(Results.StatusCode(403));
         var perfil = contexto.Request.Query["perfil"].ToString();
-        if (perfil is not ("" or "supervisor"))
+        if (perfil is not ("" or "supervisor" or "trabajo-social") ||
+            (perfil == "trabajo-social" && !configuracion.GetValue<bool>("AccesoLocal:TrabajoSocialTemporal")))
             return Task.FromResult<IResult>(Results.BadRequest(new { mensaje = "Perfil local desconocido." }));
-        var rol = perfil == "supervisor" ? "ALM_SUPERVISOR_ALMACEN" : "ALM_ALMACENISTA";
-        var permisos = configuracion.GetSection($"Seguridad:PermisosPorRol:{rol}").Get<string[]>() ?? [];
+        var esTrabajoSocial = perfil == "trabajo-social";
+        var rol = esTrabajoSocial ? "TS_PRUEBA" : perfil == "supervisor" ? "ALM_SUPERVISOR_ALMACEN" : "ALM_ALMACENISTA";
+        var permisos = esTrabajoSocial
+            ? new[] { "almacen.equipos.solicitar", "almacen.equipos.seguimiento" }
+            : configuracion.GetSection($"Seguridad:PermisosPorRol:{rol}").Get<string[]>() ?? [];
+        var personal = esTrabajoSocial ? Guid.Parse("55555555-5555-4555-8555-555555555555") : Personal;
         var claims = permisos.Select(p => new Claim("permiso",p)).ToList();
-        claims.Add(new Claim("sub",Personal.ToString()));
+        claims.Add(new Claim("sub",personal.ToString()));
         claims.Add(new Claim("rol",rol));
-        claims.Add(new Claim("modulo","ALM"));
+        claims.Add(new Claim("modulo",esTrabajoSocial ? "TS" : "ALM"));
+        if (esTrabajoSocial)
+            claims.Add(new Claim("area_id","00000000-0000-4000-8000-000000005110"));
         var vence = DateTime.UtcNow.AddHours(2);
         var token = new JwtSecurityToken("almacen-desarrollo","almacen-local",claims,
             expires:vence,signingCredentials:new SigningCredentials(llave,SecurityAlgorithms.HmacSha256));
         contexto.Response.Headers.CacheControl = "no-store";
         return Task.FromResult<IResult>(Results.Ok(new { token=new JwtSecurityTokenHandler().WriteToken(token),
-            personalUuid=Personal, vence }));
+            personalUuid=personal, vence }));
     }
 }
