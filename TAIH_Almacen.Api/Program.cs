@@ -45,6 +45,17 @@ if (builder.Environment.IsDevelopment())
     });
 }
 builder.Services.AddPresenters();
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.IReportesMantenimiento>(sp =>
+    new ReportesMantenimiento(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("RegistrarFallaPiso", policy => policy.RequireRole("SERVICIO")
+        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "PH")
+        .RequireClaim("permiso", "almacen.mantenimiento.crear"))
+    .AddPolicy("ConsultarFallaPiso", policy => policy.RequireRole("SERVICIO")
+        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "PH")
+        .RequireClaim("permiso", "almacen.mantenimiento.consultar"))
+    .AddPolicy("ResolverFallaPiso", policy => policy.RequireRole("ALM_SUPERVISOR_ALMACEN")
+        .RequireClaim("modulo", "ALM").RequireClaim("permiso", "almacen.mantenimiento.resolver"));
 builder.Services.AddHttpClient("AvisosAlmacen", c =>
     { c.Timeout = TimeSpan.FromSeconds(5); c.MaxResponseContentBufferSize = 65536; })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });

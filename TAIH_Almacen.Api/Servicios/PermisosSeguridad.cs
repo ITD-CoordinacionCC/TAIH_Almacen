@@ -33,7 +33,8 @@ public sealed class PermisosSeguridad(IConfiguration configuracion) : IClaimsTra
             var permisosExternos = new[]
             {
                 "almacen.solicitudes.crear", "almacen.solicitudes.seguimiento",
-                "almacen.solicitudes.recibir", "almacen.catalogo.leer", "almacen.disponibilidad.leer"
+                "almacen.solicitudes.recibir", "almacen.catalogo.leer", "almacen.disponibilidad.leer",
+                "almacen.mantenimiento.crear", "almacen.mantenimiento.consultar"
             };
             foreach (var permiso in (cuenta.GetSection("Permisos").Get<string[]>() ?? []).Intersect(permisosExternos))
                 claims.AddClaim(new Claim("permiso", permiso));
