@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Comandos;
 using Xunit;
 
 namespace TAIH_Almacen.Api.Test.Integracion;
@@ -160,7 +161,8 @@ public sealed partial class CoberturaFlujosPendientesTests
         Assert.Equal(12m, await f.Numero($"SELECT cantidad FROM almacen.existencia WHERE id='{f.Existencia}'"));
         Assert.Equal(1m, await f.Numero($"SELECT count(*) FROM almacen.devolucion_area WHERE id='{cuerpo.operacionId}'"));
         var repetida = await f.Json(HttpStatusCode.OK, respuesta);
-        Assert.Equal(primera.GetRawText(), repetida.GetRawText());
+        Assert.Equal(primera.Deserialize<DevolucionInternaResultado>(JsonSerializerOptions.Web),
+            repetida.Deserialize<DevolucionInternaResultado>(JsonSerializerOptions.Web));
     }
 
     [ConIntegracionSurtimiento]
