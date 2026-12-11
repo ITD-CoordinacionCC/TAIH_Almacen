@@ -1,3 +1,6 @@
+-- Contrato y datos de conexion: docs/contrato-datos-prueba-integracion.md.
+-- Los UUID que se cargan aqui son provisionales; confirmar los oficiales antes del alta definitiva.
+-- Usuarios JWT, permisos, URLs de receptores y acuses reales se coordinan fuera de esta carga.
 -- Datos ficticios para PostgreSQL v2. Ejecutar en la base de integración con un administrador.
 -- No cambia de base. Las claves de ejemplo deben verificarse antes de compartirlas.
 BEGIN;
