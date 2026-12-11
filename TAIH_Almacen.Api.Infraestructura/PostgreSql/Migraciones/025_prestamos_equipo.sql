@@ -1,4 +1,6 @@
--- Prestamos domiciliarios: aplicar despues de 023. No carga datos de pacientes ni equipos.
+-- Prestamos domiciliarios: aplicar despues de 024_reportes_mantenimiento_piso.
+-- Antes se llamaba 024_prestamos_equipo.sql. Si ya se aplico esa version,
+-- estas estructuras ya existen: no volver a ejecutarla. Ver guia de integracion TS.
 BEGIN;
 CREATE TABLE almacen.solicitud_equipo (
  id uuid PRIMARY KEY, folio text NOT NULL UNIQUE,

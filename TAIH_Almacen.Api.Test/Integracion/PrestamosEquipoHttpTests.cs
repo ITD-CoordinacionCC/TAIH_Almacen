@@ -11,12 +11,62 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using TAIH_Almacen.Api.Presenters.CasosUso.Equipos;
+using TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento;
 using Xunit;
 
 namespace TAIH_Almacen.Api.Test.Integracion;
 
 public sealed class PrestamosEquipoHttpTests
 {
+    [ConIntegracionSurtimiento]
+    public async Task ReportesDePisoSiguenOperandoJuntoConPrestamosDeTrabajoSocial()
+    {
+        await using var f=await Escenario.Crear();
+        using var piso=f.Servicio("piso-prueba");using var supervisor=f.Servicio("supervisor-prueba");
+        using var ts=f.Servicio("ts-prueba");
+        async Task<ReporteMantenimiento> LeerReporte(HttpResponseMessage r,HttpStatusCode estado)
+        {
+            using(r)
+            {
+                Assert.True(r.StatusCode==estado,$"{r.StatusCode}: {await r.Content.ReadAsStringAsync()}");
+                return (await r.Content.ReadFromJsonAsync<ReporteMantenimiento>())!;
+            }
+        }
+        var falla=new FallaPiso("PH-"+Guid.NewGuid(),"HAB-PRUEBA","CAMA-PRUEBA","Silla ficticia",null,null,"Rueda de prueba danada","NORMAL",Guid.NewGuid());
+        var r=await LeerReporte(await piso.PostAsJsonAsync("/api/reportes-mantenimiento",falla),HttpStatusCode.Created);
+        Assert.Equal(r.Folio,(await LeerReporte(await piso.PostAsJsonAsync("/api/reportes-mantenimiento",falla),HttpStatusCode.OK)).Folio);
+        var ruta="/api/reportes-mantenimiento/"+r.Folio;
+        Assert.Equal("ABIERTO",(await LeerReporte(await piso.GetAsync(ruta),HttpStatusCode.OK)).Estado);
+        await f.Estado(HttpStatusCode.Forbidden,await ts.GetAsync(ruta));
+        await f.Estado(HttpStatusCode.Forbidden,await piso.PatchAsJsonAsync(ruta+"/resolucion",new {equipoDisponible=true,resolucion="Revision ficticia"}));
+        await LeerReporte(await supervisor.PatchAsJsonAsync(ruta+"/resolucion",new {equipoDisponible=true,resolucion="Revision ficticia"}),HttpStatusCode.OK);
+        Assert.Equal("CERRADO",(await LeerReporte(await piso.GetAsync(ruta),HttpStatusCode.OK)).Estado);
+    }
+
+    [ConIntegracionSurtimiento]
+    public async Task CuentaServicioConSubTextoYRolesInstitucionalesCompletanPrestamoYConservanFrontend()
+    {
+        await using var f=await Escenario.Crear();
+        using var ts=f.Servicio("ts-prueba");using var supervisor=f.Servicio("supervisor-prueba");
+        using var almacenista=f.Servicio("almacenista-prueba");
+        var datos=f.Solicitud();
+        var s=await f.Leer(HttpStatusCode.Created,await ts.PostAsJsonAsync(Ruta,datos));
+        Assert.Equal(f.Solicitante,await f.Valor($"SELECT solicitado_por FROM almacen.solicitud_equipo WHERE id='{s.SolicitudId}'"));
+        var ruta=Ruta+"/"+s.FolioSolicitud;
+        await f.Leer(HttpStatusCode.OK,await ts.GetAsync(ruta));
+        var aprobacion=new EvaluacionEquipo(Guid.NewGuid(),"APROBAR","Aprobado por supervisor",[new(f.Clave,1)]);
+        await f.Estado(HttpStatusCode.Forbidden,await ts.PatchAsJsonAsync(ruta+"/evaluacion",aprobacion));
+        await f.Estado(HttpStatusCode.Forbidden,await almacenista.PatchAsJsonAsync(ruta+"/evaluacion",aprobacion));
+        s=await f.Leer(HttpStatusCode.OK,await supervisor.PatchAsJsonAsync(ruta+"/evaluacion",aprobacion));
+        var entrega=new EntregaEquipo(Guid.NewGuid(),[s.Reservas.Single().EquipoId],new("Receptor ficticio","PACIENTE"),DateTimeOffset.UtcNow.AddDays(7));
+        s=await f.Leer(HttpStatusCode.OK,await almacenista.PostAsJsonAsync(ruta+"/entregas",entrega));
+        Assert.Equal("ENTREGADO",s.Estado);
+        var devolucion=new DevolucionEquipo(Guid.NewGuid(),[new(s.Equipos.Single().EquipoId,f.Zona,"BUENA","Prueba integrada")]);
+        await f.Leer(HttpStatusCode.OK,await almacenista.PostAsJsonAsync(ruta+"/devoluciones",devolucion));
+        Assert.Equal("DEVUELTO",(await f.Leer(HttpStatusCode.OK,await ts.GetAsync(ruta))).Estado);
+        await f.Estado(HttpStatusCode.OK,await f.Ts.GetAsync("/"));
+    }
+
     [ConIntegracionSurtimiento]
     public async Task PrestamoParcialSeCompletaYDevuelveSinDuplicarNiLiberarSinRevision()
     {
@@ -128,6 +178,7 @@ public sealed class PrestamosEquipoHttpTests
     private sealed class Escenario : IAsyncDisposable
     {
         public Guid Area {get;}=Guid.NewGuid();public Guid Solicitante {get;}=Guid.NewGuid();
+        public Guid AreaPiso {get;}=Guid.NewGuid();
         public Guid Articulo {get;}=Guid.NewGuid();public Guid Zona {get;}=Guid.NewGuid();
         public string Clave=>"SILLA-"+Articulo.ToString("N")[..20];
         private readonly NpgsqlDataSource db=NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ADMIN")!);
@@ -141,7 +192,19 @@ public sealed class PrestamosEquipoHttpTests
                 {
                     ["ConnectionStrings:AlmacenEscritura"]=Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ESCRITOR"),
                     ["ConnectionStrings:AlmacenLectura"]=Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_LECTOR"),
-                    ["Inventario:UnidadMedica"]="UNIDAD-PRUEBA"
+                    ["Inventario:UnidadMedica"]="UNIDAD-PRUEBA",
+                    ["Seguridad:CuentasServicio:ts-prueba:Modulo"]="TS",
+                    ["Seguridad:CuentasServicio:ts-prueba:ModuloOrigen"]="TS",
+                    ["Seguridad:CuentasServicio:ts-prueba:AreaId"]=Area.ToString(),
+                    ["Seguridad:CuentasServicio:ts-prueba:SolicitanteId"]=Solicitante.ToString(),
+                    ["Seguridad:CuentasServicio:ts-prueba:Permisos:0"]="almacen.equipos.solicitar",
+                    ["Seguridad:CuentasServicio:ts-prueba:Permisos:1"]="almacen.equipos.seguimiento",
+                    ["Seguridad:CuentasServicio:piso-prueba:Modulo"]="HOS",
+                    ["Seguridad:CuentasServicio:piso-prueba:ModuloOrigen"]="PH",
+                    ["Seguridad:CuentasServicio:piso-prueba:AreaId"]=AreaPiso.ToString(),
+                    ["Seguridad:CuentasServicio:piso-prueba:SolicitanteId"]=Guid.NewGuid().ToString(),
+                    ["Seguridad:CuentasServicio:piso-prueba:Permisos:0"]="almacen.mantenimiento.crear",
+                    ["Seguridad:CuentasServicio:piso-prueba:Permisos:1"]="almacen.mantenimiento.consultar"
                 }));
                 h.ConfigureServices(s=>s.AddAuthentication(o=>{o.DefaultAuthenticateScheme="Prestamos";o.DefaultChallengeScheme="Prestamos";})
                     .AddScheme<AuthenticationSchemeOptions,Identidad>("Prestamos",_=>{}));
@@ -150,11 +213,16 @@ public sealed class PrestamosEquipoHttpTests
             Ts.DefaultRequestHeaders.Add("X-Actor",Solicitante.ToString());Ts.DefaultRequestHeaders.Add("X-Area",Area.ToString());
             Almacen.DefaultRequestHeaders.Add("X-Actor",Guid.NewGuid().ToString());Almacen.DefaultRequestHeaders.Add("X-Almacen","1");
         }
+        public HttpClient Servicio(string id)
+        {
+            var cliente=app.CreateClient();cliente.DefaultRequestHeaders.Add("X-Servicio",id);return cliente;
+        }
         public static async Task<Escenario> Crear(int piezas=2)
         {
             var f=new Escenario();
             await f.Sql($"""
                 INSERT INTO almacen.area_ref(area_id,clave,nombre,modulo) VALUES('{f.Area}','{f.Area.ToString("N")[..20]}','Trabajo Social prueba','TS');
+                INSERT INTO almacen.area_ref(area_id,clave,nombre,modulo) VALUES('{f.AreaPiso}','{f.AreaPiso.ToString("N")[..20]}','Piso prueba','PH');
                 INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida,tipo)
                   SELECT '{f.Articulo}','{f.Clave}','Silla de ruedas ficticia',id,'PZA','EQUIPO' FROM almacen.categoria WHERE clave='EQUIPO';
                 INSERT INTO almacen.ubicacion(id,clave,almacen) VALUES('{f.Zona}','{f.Zona.ToString("N")[..20]}','CENTRAL');
@@ -184,7 +252,18 @@ public sealed class PrestamosEquipoHttpTests
                 : new[]{"solicitar","seguimiento","cancelar"};
             var claims=permisos.Select(p=>new Claim("permiso","almacen.equipos."+p)).ToList();
             claims.Add(new("sub",Request.Headers["X-Actor"].ToString()));claims.Add(new("area_id",Request.Headers["X-Area"].ToString()));
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims,Scheme.Name)),Scheme.Name)));
+            if(Request.Headers.TryGetValue("X-Servicio",out var servicio))
+            {
+                claims=[new("iss","hospital-seguridad")];
+                if(servicio=="ts-prueba")
+                    claims.AddRange([new("sub","ts-prueba"),new("client_id","ts-prueba"),new("rol","SERVICIO"),new("modulo","TS")]);
+                else if(servicio=="piso-prueba")
+                    claims.AddRange([new("sub","piso-prueba"),new("client_id","piso-prueba"),new("rol","SERVICIO"),new("modulo","HOS")]);
+                else
+                    claims.AddRange([new("sub","88888888-8888-4888-8888-888888888888"),new("modulo","ALM"),
+                        new("rol",servicio=="supervisor-prueba"?"ALM_SUPERVISOR_ALMACEN":"ALM_ALMACENISTA")]);
+            }
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims,Scheme.Name,"sub","rol")),Scheme.Name)));
         }
     }
 }

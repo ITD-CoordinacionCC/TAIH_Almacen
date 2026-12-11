@@ -1,4 +1,4 @@
--- SOLO integracion/pruebas, administrador, despues de migracion 024.
+-- SOLO integracion/pruebas, administrador, despues de migracion 025.
 -- No cambia de base. No reactiva, repone ni libera una pieza ya usada.
 BEGIN;
 SET LOCAL search_path=almacen,pg_catalog;

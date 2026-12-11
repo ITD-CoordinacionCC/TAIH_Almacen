@@ -25,7 +25,11 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("CancelarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.cancelar"));
 builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Equipos.IPrestamosEquipo>(sp=>
     new PrestamosEquipo(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
-builder.Services.AddControllers();
+builder.Services.AddControllers(options => options.Filters.Add<IdentificadoresRegistro>());
+builder.Services.AddRazorPages().AddApplicationPart(typeof(TAIH_Almacen.Web.Campo).Assembly);
+builder.Services.AddHostedService<EvaluadorInsumosUrgencias>();
+builder.Services.AddScoped<IAlertasUrgencias>(sp => new AlertasUrgencias(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSwaggerGen(options =>
@@ -50,6 +54,17 @@ if (builder.Environment.IsDevelopment())
     });
 }
 builder.Services.AddPresenters();
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.IReportesMantenimiento>(sp =>
+    new ReportesMantenimiento(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("RegistrarFallaPiso", policy => policy.RequireRole("SERVICIO")
+        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "PH")
+        .RequireClaim("permiso", "almacen.mantenimiento.crear"))
+    .AddPolicy("ConsultarFallaPiso", policy => policy.RequireRole("SERVICIO")
+        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "PH")
+        .RequireClaim("permiso", "almacen.mantenimiento.consultar"))
+    .AddPolicy("ResolverFallaPiso", policy => policy.RequireRole("ALM_SUPERVISOR_ALMACEN")
+        .RequireClaim("modulo", "ALM").RequireClaim("permiso", "almacen.mantenimiento.resolver"));
 builder.Services.AddHttpClient("AvisosAlmacen", c =>
     { c.Timeout = TimeSpan.FromSeconds(5); c.MaxResponseContentBufferSize = 65536; })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -80,6 +95,11 @@ builder.Services.AddScoped<IRegistroIncidenciasAuditoria>(sp =>
     new RegistroIncidenciasAuditoria(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddScoped<IEscrituraAlertas>(sp => new EscrituraAlertas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("ConsultarAlertasUrgencias", p => p.RequireAuthenticatedUser()
+        .RequireClaim("modulo", "URG").RequireRole("SERVICIO", "URG_ENFERMERO", "URG_MEDICO"))
+    .AddPolicy("AcusarAlertasUrgencias", p => p.RequireAuthenticatedUser()
+        .RequireClaim("modulo", "URG").RequireRole("URG_ENFERMERO", "URG_MEDICO")
+        .RequireAssertion(c => !c.User.IsInRole("SERVICIO")))
     .AddPolicy("ConsultarDisponibilidad", p => p.RequireAuthenticatedUser()
         .RequireClaim("permiso", "almacen.disponibilidad.leer").RequireClaim("area_id"))
     .AddPolicy("ConsultarDemanda", p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.demanda.leer"))
@@ -113,8 +133,17 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddScoped<ILecturaKardex, LecturaKardex>();
 builder.Services.AddScoped<IEscrituraApertura>(sp =>
     new EscrituraApertura(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+var accesoLocal = builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("AccesoLocal:Habilitado");
+var emisorLocal = new AccesoLocal();
+builder.Services.AddTransient<Microsoft.AspNetCore.Authentication.IClaimsTransformation, PermisosSeguridad>();
 builder.Services.AddAuthentication("Bearer").AddJwtBearer(opciones =>
 {
+    if (accesoLocal)
+    {
+        opciones.MapInboundClaims = false;
+        opciones.TokenValidationParameters = emisorLocal.Validacion;
+        return;
+    }
     var seguridad = builder.Configuration["Seguridad:Url"];
     if (string.IsNullOrWhiteSpace(seguridad))
         return;
@@ -344,6 +373,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/salud", () => Results.Ok(new { estado = "disponible" })).AllowAnonymous();
 app.MapControllers();
+app.MapRazorPages();
+if (accesoLocal)
+    app.MapPost("/desarrollo/acceso", emisorLocal.Crear);
 await app.RunAsync();
 
 public partial class Program

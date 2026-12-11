@@ -4,10 +4,11 @@
 import pathlib,subprocess as s,uuid,json,os,time,sys
 sys.stdout.reconfigure(encoding='utf-8')
 os.chdir(pathlib.Path(__file__).resolve().parents[1])
-build=s.run(['dotnet','build','TAIH_Almacen.Api.Test/TAIH_Almacen.Api.Test.csproj','-c','VerificacionPendientes','--verbosity','quiet'])
+configuracion=os.environ.get('ALMACEN_TEST_CONFIGURACION','VerificacionPendientes')
+build=s.run(['dotnet','build','TAIH_Almacen.Api.Test/TAIH_Almacen.Api.Test.csproj','-c',configuracion,'--verbosity','quiet'])
 if build.returncode:sys.exit(build.returncode)
 paralelo='--paralelo' in sys.argv
-for runner in pathlib.Path('TAIH_Almacen.Api.Test/bin/VerificacionPendientes').rglob('TAIH_Almacen.Api.Test.dll'):
+for runner in pathlib.Path('TAIH_Almacen.Api.Test/bin',configuracion).rglob('TAIH_Almacen.Api.Test.dll'):
  runner.with_name('xunit.runner.json').write_text(
   json.dumps({'parallelizeTestCollections':paralelo,'maxParallelThreads':4 if paralelo else 1}),encoding='utf-8')
 dc=['docker','compose','-f','compose.almacen-v2.yaml']
@@ -23,7 +24,7 @@ def sql(n,q,service='principal',check=True):
 sql('postgres','CREATE DATABASE '+db)
 try:
  m=pathlib.Path('TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones')
- for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-4]_*.sql'))]:
+ for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-5]_*.sql'))]:
   if p.name.startswith('017_'):
    sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30);")
    previa,posterior=pathlib.Path('infra/postgres/v2/prueba_actualizacion017.sql').read_text(encoding='utf-8-sig').split('-- DESPUES_DE_017')
@@ -64,7 +65,7 @@ try:
   r=sql(db,"SELECT to_regclass('almacen.excepcion_entrega') IS NOT NULL",'replica',False)
   if r.returncode==0 and r.stdout.strip()==b't':break
   time.sleep(.25)
- r=s.run(['dotnet','test','TAIH_Almacen.Api.Test','-c','VerificacionPendientes','--no-build','--logger','console;verbosity=normal'],env=env,stdout=s.PIPE,stderr=s.STDOUT)
+ r=s.run(['dotnet','test','TAIH_Almacen.Api.Test','-c',configuracion,'--no-build','--logger','console;verbosity=normal'],env=env,stdout=s.PIPE,stderr=s.STDOUT)
  out=r.stdout.decode(errors='replace')
  for k,v in cfg['principal']['environment'].items():
   if 'PASSWORD' in k and v:out=out.replace(v,'[oculto]')

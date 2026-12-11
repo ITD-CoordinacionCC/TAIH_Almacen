@@ -57,7 +57,10 @@ public class ReubicacionHttpTests
         using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string,string?>
-                { ["ConnectionStrings:AlmacenEscritura"] = escritor }));
+                {
+                    ["ConnectionStrings:AlmacenEscritura"] = escritor,
+                    ["ConnectionStrings:AlmacenLectura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_LECTOR")
+                }));
             host.ConfigureServices(services => services.AddAuthentication(options =>
             {
                 options.DefaultAuthenticateScheme = "Prueba";

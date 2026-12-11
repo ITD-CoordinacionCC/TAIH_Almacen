@@ -8,7 +8,7 @@ clinica del paciente ni del domicilio y no bloquea el alta medica.
 
 ## Preparacion del ambiente
 
-Aplicar el esquema y las migraciones hasta `024_prestamos_equipo.sql` en la
+Aplicar el esquema y las migraciones hasta `025_prestamos_equipo.sql` en la
 principal antes de arrancar esta version de API. No aplicar solo la semilla.
 Para la demostracion, ejecutar como administrador
 `infra/postgres/v2/datos-prueba-prestamo-ts.sql` exclusivamente en la base de
@@ -26,6 +26,16 @@ desbloquea ni repone automaticamente un equipo utilizado.
 Estos identificadores se sustituyen por los institucionales al integrar.
 La silla es ficticia, no un equipo habilitado para uso en pacientes.
 
+La migracion de prestamos se renombro de `024_prestamos_equipo.sql` a
+`025_prestamos_equipo.sql` al integrar develop, porque 024 corresponde a
+reportes de mantenimiento de Piso. Si la antigua 024 de prestamos ya fue
+aplicada (como en la demostracion local), **no ejecutar 025 de nuevo**:
+el cambio es de nombre, no de estructuras. Aplicar por separado las
+migraciones nuevas pendientes de develop, incluida 024 de mantenimiento,
+previo respaldo. Conservar el historial del despliegue indicando que la
+antigua 024 de prestamos equivale a 025. No eliminar tablas ni reiniciar
+prestamos para corregir la numeracion.
+
 ## Identidad y permisos
 
 Todas las rutas exigen Bearer JWT. `sub` identifica al operador con UUID.
@@ -42,8 +52,40 @@ debe estar activa en `area_ref` con modulo `TS` al crear.
 | Recibir devolucion | `almacen.equipos.devolver` |
 | Cancelar | `almacen.equipos.cancelar` y ambito propio o seguimiento global |
 
-El solicitante no puede autorizar su propia solicitud. La configuracion de
-Seguridad y sus tokens reales requiere coordinacion con ese equipo.
+El solicitante no puede autorizar su propia solicitud. Para los JWT de
+`hospital-seguridad`, los permisos y el area provienen de la configuracion
+de Almacen, no de permisos arbitrarios en el token. Configurar una cuenta
+de servicio dedicada (nombre del ejemplo a sustituir por el client_id real):
+
+```json
+{
+  "Seguridad": {
+    "CuentasServicio": {
+      "trabajo-social": {
+        "Modulo": "TS",
+        "ModuloOrigen": "TS",
+        "AreaId": "UUID-DEL-AREA-TS",
+        "SolicitanteId": "UUID-DEL-SOLICITANTE-DE-SERVICIO",
+        "Permisos": [
+          "almacen.equipos.solicitar",
+          "almacen.equipos.seguimiento"
+        ]
+      }
+    }
+  }
+}
+```
+
+El token debe contener `rol: SERVICIO`, `sub` y `client_id` coincidentes con
+la cuenta configurada y el `modulo` acordado con Seguridad. `Modulo` valida
+el valor institucional del token; `ModuloOrigen: TS` identifica el flujo en
+Almacen. La API usa `SolicitanteId` como UUID para registrar el actor aun si
+el `sub` de la cuenta es texto. No enviar secretos en el cuerpo.
+La cuenta TS no obtiene permisos para autorizar, entregar, devolver o leer
+otras areas aunque se los agreguen al token o a su lista configurada.
+En los roles internos, ALM_SUPERVISOR_ALMACEN autoriza/cancela y
+ALM_ALMACENISTA entrega/devuelve; ambos pueden consultar seguimiento global.
+La configuracion de Seguridad y sus tokens reales requiere coordinacion con ese equipo.
 Los encabezados internos usados en las pruebas no autentican la API real.
 
 ## Crear y consultar desde Trabajo Social
@@ -237,7 +279,8 @@ con la misma referencia/operacion y el mismo cuerpo.
 Recorrido: crear desde TS, reintentar sin duplicar, autorizar desde Almacen,
 consultar reservas, entregar, consultar desde TS, devolver y consultar DEVUELTO.
 Verificar que el catalogo no vuelva a contar la silla hasta la revision.
-Para empezar a integrar se necesita publicar esta API, aplicar 024 y acordar
+Para empezar a integrar se necesita publicar esta API, aplicar 025 (o reconocer
+la antigua 024 de prestamos ya aplicada) y acordar
 URL, area y permisos con Seguridad. La base local existente no se actualiza
 por escribir estos archivos. La prueba automatica usa una base temporal y
 autenticacion de prueba, no certifica la identidad institucional.
@@ -251,3 +294,14 @@ regresion. Compilacion sin errores ni advertencias. La semilla TS se ejecuto
 repetidamente sin duplicados y mantuvo el bloqueo de revision de una pieza
 usada. La base temporal se elimino al terminar; no se aplico 024 ni la semilla
 a `hsp_almacen` en esta verificacion.
+
+Tras integrar develop se verifico nuevamente el conjunto: 91 pruebas y los
+nueve scripts SQL aprobados, con compilacion sin errores ni advertencias.
+Las pruebas nuevas comprueban cuenta de servicio TS con sub de texto,
+asignacion del solicitante UUID configurado, permisos por rol de Almacen,
+el prestamo completo, reportes/resolucion de mantenimiento de Piso y carga
+del frontend. Las identidades institucionales se simulan dentro del servidor
+de pruebas; sigue pendiente el ensayo con JWT reales y modulos desplegados.
+La migracion 025 conserva el SQL de la antigua 024 de prestamos. Esta
+verificacion uso otra base temporal, eliminada al terminar, sin modificar
+los prestamos ni repetir migraciones en `hsp_almacen`.

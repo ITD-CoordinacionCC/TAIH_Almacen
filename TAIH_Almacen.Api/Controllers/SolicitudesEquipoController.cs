@@ -49,8 +49,18 @@ public sealed class SolicitudesEquipoController(ISender mediador) : ControllerBa
     public Task<IActionResult> Cancelar(string folio, CancelacionEquipo datos, CancellationToken ct) => Ejecutar(async () =>
         Ok(await mediador.Send(new CancelarSolicitudEquipo(folio,datos,Ambito(),Actor()),ct)));
 
-    private Guid Actor() => Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)
-        && id!=Guid.Empty ? id : throw new PrestamoEquipoException("El token debe identificar al usuario.",401);
+    private Guid Actor()
+    {
+        var valor=User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if(User.HasClaim("rol","SERVICIO"))
+        {
+            if(!User.HasClaim("almacen_modulo_origen","TS"))
+                throw new PrestamoEquipoException("La cuenta no corresponde a Trabajo Social.",403);
+            valor=User.FindFirstValue("almacen_solicitante");
+        }
+        return Guid.TryParse(valor,out var id) && id!=Guid.Empty
+            ? id : throw new PrestamoEquipoException("El token debe identificar al solicitante con UUID.",401);
+    }
     private Guid Area() => Guid.TryParse(User.FindFirstValue("area_id"),out var id) && id!=Guid.Empty
         ? id : throw new PrestamoEquipoException("El token debe identificar el area.",403);
     private Guid? Ambito() => User.HasClaim("permiso","almacen.equipos.seguimiento.global") ? null : Area();

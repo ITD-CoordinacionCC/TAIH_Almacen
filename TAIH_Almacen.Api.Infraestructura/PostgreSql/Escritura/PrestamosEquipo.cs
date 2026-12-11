@@ -51,7 +51,8 @@ public sealed class PrestamosEquipo(NpgsqlDataSource principal) : IPrestamosEqui
         }
         var habilitada=await Escalar(cn,tx,"SELECT area_id FROM almacen.area_ref WHERE area_id=@area AND modulo='TS' AND activo FOR SHARE",ct,("area",area));
         Exigir(habilitada is Guid,"Area de Trabajo Social no habilitada.",422);
-        var id=Guid.NewGuid();var folio="EQ-"+id.ToString("N").ToUpperInvariant();
+        var id=(Guid)(await Escalar(cn,tx,"SELECT gen_random_uuid()",ct))!;
+        var folio="EQ-"+id.ToString("N").ToUpperInvariant();
         await Ejecutar(cn,tx,"""
             INSERT INTO almacen.solicitud_equipo(id,folio,area_id,folio_referencia,paciente_uuid,solicitado_por,fecha_requerida,datos_originales)
             VALUES(@id,@folio,@area,@ref,@paciente,@actor,@fecha,@datos::jsonb)
