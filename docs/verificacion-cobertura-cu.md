@@ -43,7 +43,7 @@ se relajo ni se omitio el escenario.
 python scripts/probar_recuperacion_aislada.py
 ```
 
-El ensayo crea una base temporal de origen con esquema y migraciones hasta 023,
+El ensayo crea una base temporal de origen con esquema y migraciones hasta 026,
 registra una apertura, obtiene un respaldo PostgreSQL 15 y lo restaura en un
 contenedor PostgreSQL 15 separado, sin volumen persistente ni puerto publicado.
 Ejecuta el `Restaurar-Almacen.ps1` original con clientes 15 del contenedor;
@@ -57,6 +57,14 @@ instancia de recuperación incluso si falla el ensayo. No modifica `hsp_almacen`
 Los tiempos medidos corresponden a una base pequeña sintética; no predicen la
 duración de restaurar una base de producción ni validan infraestructura real de
 respaldo o disponibilidad.
+
+Incluye reportes abiertos/cerrados de Piso, un préstamo con reserva y asignación
+vigentes, retornos bloqueados, dictámenes de mantenimiento y aptitud, operaciones
+idempotentes, historial, bitácora y eventos. Compara una huella SHA-256 de los
+datos y permisos críticos antes y después de restaurar; comprueba el reintento
+de dictamen y la continuación del flujo con el escritor dentro de ROLLBACK.
+Las inconsistencias de custodia/reserva, liberación sin dictamen, dictamen
+alterado y folios de equipos faltantes impiden autorizar la reapertura.
 
 ## Interpretación de cobertura
 

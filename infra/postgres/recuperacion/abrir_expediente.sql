@@ -16,7 +16,8 @@ CREATE TABLE recuperacion.expediente (
 INSERT INTO recuperacion.expediente(incidente,hash,corte,inicio,objetivo_rpo,objetivo_rto,segundos_restauracion)
     VALUES(:'incidente',:'hash',:'corte',:'inicio',:'rpo',:'rto',:'duracion');
 CREATE TABLE recuperacion.control (
-    tipo text CHECK(tipo IN ('RECEPCION','SALIDA','CONTINGENCIA','APERTURA','REABASTO')),
+    tipo text CHECK(tipo IN ('RECEPCION','SALIDA','CONTINGENCIA','APERTURA','REABASTO',
+        'MANTENIMIENTO','PRESTAMO_EQUIPO','REVISION_EQUIPO')),
     folio text CHECK(length(trim(folio))>0), PRIMARY KEY(tipo,folio)
 );
 INSERT INTO recuperacion.control SELECT tipo,folio FROM jsonb_to_recordset(:'control'::jsonb) x(tipo text,folio text);

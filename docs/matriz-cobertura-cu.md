@@ -17,12 +17,12 @@ Se buscó evidencia del criterio de aceptación de cada ficha y se contrastó co
 - **INTEGRACION**: hay evidencia local del criterio; faltan datos, actores o intercambios con contrapartes reales para cerrar la ficha.
 - **PARCIAL**: se identificó una función, alternativa o alcance de ensayo pendiente concreto, aun teniendo evidencia del núcleo.
 
-Resultado de esta clasificación: **6 PARCIAL**, **19 LOCAL**, **24 INTEGRACION**. No es un porcentaje de líneas ni un porcentaje de cumplimiento total.
+Resultado actualizado tras ampliar CU-43 hasta 026: **5 PARCIAL**, **20 LOCAL**, **24 INTEGRACION**. No es un porcentaje de líneas ni un porcentaje de cumplimiento total.
 
 ## Evidencia ejecutada
 
 - Regresión renovada para esta auditoría: **114/114 pruebas .NET y nueve scripts SQL aprobados**, sin omisiones; esquema temporal con migraciones hasta 026. Log local en `TestResults/auditoria-cu-20261211/regresion.log`.
-- Los criterios principales de **48 fichas tienen pruebas específicas dentro de la suite**. CU-43 tiene evidencia de un ensayo separado aprobado, pero limitado al esquema hasta 023; por eso queda parcial para la versión actual.
+- Los criterios principales de **48 fichas tienen pruebas específicas dentro de la suite**. CU-43 tiene un ensayo separado aprobado, ampliado hasta 026, con datos de reportes, préstamos, reservas y dictámenes. Así, las 49 fichas tienen evidencia del criterio principal; esto no cierra automáticamente todas sus variantes ni las integraciones reales.
 - La aprobación de las pruebas no equivale a comprobar 49 recorridos visuales ni la integración entre todos los módulos desplegados.
 - La identidad y los destinatarios externos se sustituyen por tokens/identidades y canales controlados en la suite. PostgreSQL y su réplica sí se ejercitan en la regresión aislada.
 
@@ -32,7 +32,7 @@ Resultado de esta clasificación: **6 PARCIAL**, **19 LOCAL**, **24 INTEGRACION*
 2. **CU-15:** autorización parcial, motivo y separación de funciones están probados. DEVOLVER usa RECHAZADA y exige borrador nuevo; no está demostrada la suplencia autorizadora. Acordar el comportamiento y añadir evidencia de esa alternativa.
 3. **CU-24 y CU-25:** despacho y entrada parcial funcionan. Falta cerrar con la contraparte las diferencias y el tratamiento de cancelación/pérdida en tránsito. La entrega automática de esos eventos no está conectada al trabajador actual.
 4. **CU-32:** hay rastreo, bloqueo y confirmación por destino; falta comprobar notificación y escalamiento automático a áreas sin respuesta.
-5. **CU-43:** repetir restauración y conciliación incluyendo 024–026 y datos de reportes, préstamos, reservas y dictámenes. El ensayo actual no los incorpora.
+5. **CU-43, seguimiento resuelto localmente:** el ensayo se amplió hasta 026 y aprobó preservación de reportes, préstamos, reservas, dictámenes y permisos críticos, así como rechazo de inconsistencias. Queda validar el procedimiento y objetivos sobre infraestructura y respaldos reales.
 6. **Permisos y operación:** `appsettings.json` solo asigna permisos a almacenista y supervisor. Varias operaciones de catálogos, calidad, planeación, auditoría, apertura y contingencia requieren permisos no incluidos en esos dos perfiles. Las pruebas los inyectan explícitamente; falta asignarlos a los responsables reales en SEG, sin concederlos todos al almacenista.
 7. **Producción:** acordar documentos, umbrales, equivalencias, fichas clínicas, turnos, canales y datos de arranque. Esto es configuración/validación de negocio y no implica reescribir los CU que ya tienen núcleo probado.
 
@@ -84,7 +84,7 @@ Evidencia de los hallazgos: [consulta del catálogo](../TAIH_Almacen.Api/Control
 | CU-40 | P0 | Cargar y conciliar saldos iniciales | LOCAL | Importación conciliada idempotente; duplicados y diferencias rechazan confirmación. | [AperturaKardexTests](../TAIH_Almacen.Api.Test/Integracion/AperturaKardexTests.cs#L23) |
 | CU-41 | P0 | Operar en contingencia y regularizar registros | LOCAL | Folio conciliado una vez; fecha física distinta de captura; conflictos conservan saldo. | [ContingenciaTests](../TAIH_Almacen.Api.Test/Integracion/ContingenciaTests.cs#L20) |
 | CU-42 | P1 | Supervisar y reprocesar integraciones | INTEGRACION | Acuse perdido, incorrecto, rechazo y reproceso concurrente: destino simulado aplica una vez. | [CapacidadIntegracionesTests](../TAIH_Almacen.Api.Test/Integracion/CapacidadIntegracionesTests.cs#L120) |
-| CU-43 | P0 | Restaurar el servicio y conciliar después del incidente | PARCIAL | Hay ensayo aislado aprobado con hash, saldos, folios, reapertura y medición RPO/RTO. | [probar_recuperacion_aislada](../scripts/probar_recuperacion_aislada.py#L50) |
+| CU-43 | P0 | Restaurar el servicio y conciliar después del incidente | LOCAL | Ensayo hasta 026: datos y permisos críticos preservados; inconsistencias de equipos bloquean reapertura; hash, saldos, folios y RPO/RTO comprobados. | [probar_recuperacion_aislada](../scripts/probar_recuperacion_aislada.py) |
 | CU-44 | P0 | Incorporar demanda histórica a la planeación de insumos | INTEGRACION | Totales coherentes; categoría pendiente conservada y versiones publicadas. | [DemandaHistoricaTests](../TAIH_Almacen.Api.Test/Integracion/DemandaHistoricaTests.cs#L21) |
 | CU-45 | P0 | Configurar el consumo previsto por tipo de atención | INTEGRACION | Ficha incompleta no se aprueba; versiones por vigencia reproducibles. | [FichasConsumoTests](../TAIH_Almacen.Api.Test/Integracion/FichasConsumoTests.cs#L21) |
 | CU-46 | P0 | Estimar capacidad de atención respaldada por existencias | LOCAL | 80/2 y 30/1 limitan a 30; separa contingencia, compromisos y falta de ficha. | [CapacidadIntegracionesTests](../TAIH_Almacen.Api.Test/Integracion/CapacidadIntegracionesTests.cs#L23) |
@@ -434,9 +434,9 @@ Evidencia de los hallazgos: [consulta del catálogo](../TAIH_Almacen.Api/Control
 
 **Criterio del catálogo:** Una prueba de restauración demuestra consistencia y mide tiempos y pérdida frente a los objetivos acordados.
 
-**Evidencia:** Hay ensayo aislado aprobado con hash, saldos, folios, reapertura y medición RPO/RTO. [Implementación](../scripts/probar_recuperacion_aislada.py); [Ensayo aislado hasta 023](../scripts/probar_recuperacion_aislada.py#L50).
+**Evidencia:** Ensayo aislado aprobado hasta 026 con hash, saldos, folios, reportes, préstamos, reservas, dictámenes, permisos críticos y medición RPO/RTO. Compara huellas y bloquea reapertura ante inconsistencias sintéticas. [Ensayo](../scripts/probar_recuperacion_aislada.py); [verificador](../infra/postgres/recuperacion/revisar.sql); [procedimiento y resultados](recuperacion-cu43.md).
 
-**Pendiente o límite:** El preparador instala solo hasta 023: falta repetir con 024–026, reportes, préstamos, reservas y dictámenes; no se midió infraestructura real.
+**Pendiente o límite:** El criterio ya tiene evidencia local sobre el esquema actual. Falta validar respaldos, carga, objetivos y reapertura con TI en infraestructura real; los tiempos sintéticos no predicen recuperación de producción.
 
 ### CU-44 Incorporar demanda histórica a la planeación de insumos
 
@@ -505,9 +505,9 @@ Los préstamos domiciliarios de Trabajo Social y los reportes de Piso son extens
 
 1. Acordar dueño del catálogo y el comportamiento de corrección/suplencia de CU-15.
 2. Completar cierre de transferencias y publicación/escalamiento de retiros con las contrapartes.
-3. Ampliar el ensayo de recuperación al esquema actual.
+3. Ensayo de recuperación ampliado hasta 026 y aprobado; coordinar su validación operativa con TI.
 4. Asignar permisos institucionales por responsable y validar SEG.
 5. Ejecutar pruebas conjuntas con módulos desplegados, datos de integración y acuses conservados.
 6. Revisar los condicionados CU-07, CU-13, CU-18, CU-24 y CU-25 y documentar si entran al piloto.
 
-No se modificó código funcional durante esta auditoría. La regresión usa una base nueva que se elimina al terminar; no escribe en hsp_almacen.
+La auditoría inicial no modificó código funcional. El seguimiento de CU-43 amplió el ensayo y el verificador de recuperación. Ambos ensayos usan bases temporales; no escriben en hsp_almacen.

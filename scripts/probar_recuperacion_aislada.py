@@ -49,9 +49,17 @@ try:
     files = [ROOT / "infra/postgres/v2/esquema.sql",
              *sorted(migrations.glob("00[3-9]_*.sql")),
              *sorted(migrations.glob("01[0-9]_*.sql")),
-             *sorted(migrations.glob("02[0-3]_*.sql"))]
+             *sorted(migrations.glob("02[0-6]_*.sql"))]
     for file in files:
         source_sql(source, file.read_text(encoding="utf-8-sig"))
+        if file.name == 'esquema.sql':
+            # Mismo orden que una instalacion: permisos base y despues restricciones de migraciones.
+            # No se alteran roles, claves ni permisos de hsp_almacen.
+            source_sql(source, f"""GRANT CONNECT ON DATABASE {source} TO almacen_lector,almacen_escritor;
+                GRANT USAGE ON SCHEMA almacen TO almacen_lector,almacen_escritor;
+                GRANT SELECT ON ALL TABLES IN SCHEMA almacen TO almacen_lector;
+                GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA almacen TO almacen_escritor;
+                GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA almacen TO almacen_escritor;""")
     # Una apertura real produce un saldo con soporte que el verificador puede conciliar.
     article, location, actor, opening = [str(uuid.uuid4()) for _ in range(4)]
     source_sql(source, f"""
@@ -63,13 +71,23 @@ try:
           '[{{"articulo":"REST-ART","ubicacion":"REST-ZONA","lote":null,"cantidad":20,"conteo":20}}]', '{actor}');
         SELECT almacen.confirmar_apertura('{opening}','{actor}');
     """)
+    source_sql(source, (ROOT / 'scripts/recuperacion_equipo_fixture.sql').read_text(encoding='utf-8'))
+    fingerprint = source_sql(source, (ROOT / 'scripts/recuperacion_equipo_huella.sql').read_text(encoding='utf-8')).decode().strip()
+    assert len(fingerprint) == 64
     dump = run(COMPOSE + ["exec", "-T", "principal", "pg_dump", "-Fc", "--no-owner",
                           "-U", "almacen_admin", "-d", source]).stdout
     backup = OUT / "ensayo.dump"
     backup.write_bytes(dump)
     digest = hashlib.sha256(dump).hexdigest()
     control = OUT / "folios.json"
-    control.write_text('[{"tipo":"APERTURA","folio":"REST-ACTA"}]', encoding="utf-8")
+    control.write_text(json.dumps([
+        {'tipo':'APERTURA','folio':'REST-ACTA'},
+        {'tipo':'PRESTAMO_EQUIPO','folio':'EQ-REST-001'},
+        {'tipo':'MANTENIMIENTO','folio':'MANT-REST-1'},
+        {'tipo':'MANTENIMIENTO','folio':'MANT-REST-2'},
+        *({'tipo':'REVISION_EQUIPO','folio':str(uuid.UUID(hashlib.md5(('cu43:revision:'+decision).encode()).hexdigest()))}
+          for decision in ['MANTENIMIENTO','APTO'])
+    ]), encoding="utf-8")
     password = secrets.token_hex(24)
     run(["docker", "run", "--rm", "-d", "--name", container,
          "--env", "POSTGRES_PASSWORD=" + password,
@@ -123,9 +141,33 @@ $salida=@(& $restaurar -Puerto 5432 -Respaldo $backup -Sha256 $hash -Corte $cort
 $informe=($salida | Where-Object { $_ -is [string] -and $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json
 if(!$informe -or $informe.estado -ne 'PENDIENTE_AUTORIZACION') { throw 'La restauracion no quedo lista para revision' }
 $base=$informe.base
+$huella=@(& psql -XqAt -v ON_ERROR_STOP=1 -d $base -f (Join-Path $script:root 'scripts/recuperacion_equipo_huella.sql')) | Select-Object -Last 1
+if($LASTEXITCODE -or $huella -ne $env:ENSAYO_HUELLA) { throw 'Los datos o permisos de equipos no coinciden con el origen' }
+$null=& psql -XqAt -v ON_ERROR_STOP=1 -d $base -f (Join-Path $script:root 'scripts/recuperacion_equipo_validar.sql')
+if($LASTEXITCODE) { throw 'Fallo la verificacion funcional de equipos restaurados' }
+$huellaPosterior=@(& psql -XqAt -v ON_ERROR_STOP=1 -d $base -f (Join-Path $script:root 'scripts/recuperacion_equipo_huella.sql')) | Select-Object -Last 1
+if($LASTEXITCODE -or $huellaPosterior -ne $huella) { throw 'El reintento o la prueba transaccional alteraron los datos restaurados' }
 $salida=@(& $restaurar -Puerto 5432 -BaseRecuperada $base -Autoriza 'RESPONSABLE-ENSAYO' -Acta 'ACTA-ENSAYO')
 $autorizado=($salida | Where-Object { $_ -is [string] -and $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json
 if($autorizado.estado -ne 'REAPERTURA_AUTORIZADA') { throw 'No se pudo autorizar la reapertura' }
+function Probar-RechazoEquipo([string]$alterar,[string]$reparar) {
+    $null=& psql -XqAt -v ON_ERROR_STOP=1 -d $base -c $alterar
+    if($LASTEXITCODE) { throw 'Fallo la preparacion de inconsistencia de equipo' }
+    $rechazo=$false
+    try { $null=& $restaurar -Puerto 5432 -BaseRecuperada $base -Autoriza 'RESPONSABLE-ENSAYO' -Acta 'ACTA-INVALIDA' }
+    catch { if($_.Exception.Message -notmatch 'Reapertura bloqueada') { throw }; $rechazo=$true }
+    if(!$rechazo) { throw 'Se permitio reabrir con equipos inconsistentes' }
+    $null=& psql -XqAt -v ON_ERROR_STOP=1 -d $base -c $reparar
+    if($LASTEXITCODE) { throw 'Fallo la correccion de la inconsistencia sintetica' }
+    $salidaRevisada=@(& $restaurar -Puerto 5432 -BaseRecuperada $base)
+    $revisada=($salidaRevisada | Where-Object { $_ -is [string] -and $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json
+    if($revisada.estado -ne 'PENDIENTE_AUTORIZACION') { throw 'La correccion no recupero la consistencia' }
+    return $rechazo
+}
+$rechazoReserva=Probar-RechazoEquipo "UPDATE almacen.equipo_hospitalario SET estado_custodia='ALMACEN' WHERE numero_inventario='INV-REST-RESERVADO'" "UPDATE almacen.equipo_hospitalario SET estado_custodia='RESERVADO' WHERE numero_inventario='INV-REST-RESERVADO'"
+$rechazoRetorno=Probar-RechazoEquipo "UPDATE almacen.equipo_hospitalario SET bloqueado_revision=false WHERE numero_inventario='INV-REST-RETORNO'" "UPDATE almacen.equipo_hospitalario SET bloqueado_revision=true WHERE numero_inventario='INV-REST-RETORNO'"
+$rechazoDictamen=Probar-RechazoEquipo "UPDATE almacen.revision_equipo_devuelto SET resultado=jsonb_set(resultado,'{version}','9999') WHERE decision='APTO'" "UPDATE almacen.revision_equipo_devuelto SET resultado=jsonb_set(resultado,'{version}',to_jsonb(version_origen+1)) WHERE decision='APTO'"
+$rechazoFoliosEquipo=Probar-RechazoEquipo "INSERT INTO recuperacion.control VALUES('PRESTAMO_EQUIPO','NO-PRESTAMO'),('MANTENIMIENTO','NO-REPORTE'),('REVISION_EQUIPO','NO-DICTAMEN')" "DELETE FROM recuperacion.control WHERE folio IN ('NO-PRESTAMO','NO-REPORTE','NO-DICTAMEN')"
 # Un saldo alterado y un folio pendiente deben impedir una reapertura posterior.
 & psql -XqAt -v ON_ERROR_STOP=1 -d $base -c "UPDATE almacen.existencia SET cantidad=cantidad+1; INSERT INTO recuperacion.control VALUES('SALIDA','NO-EXISTE');"
 $rechazoSaldo=$false
@@ -138,11 +180,13 @@ $rechazoObjetivos=$false
 try { & $restaurar -Puerto 5432 -BaseRecuperada $base }
 catch { if($_.Exception.Message -notmatch 'Reapertura bloqueada') { throw }; $rechazoObjetivos=$true }
 if(!$rechazoObjetivos) { throw 'Se ignoraron los objetivos de recuperacion' }
-@{hashVerificado=$rechazoHash;restauracion=$informe;reapertura=$autorizado;rechazoSaldoYFolios=$rechazoSaldo;rechazoRpoRto=$rechazoObjetivos} |
+@{hashVerificado=$rechazoHash;restauracion=$informe;reapertura=$autorizado;rechazoSaldoYFolios=$rechazoSaldo;rechazoRpoRto=$rechazoObjetivos;
+  migracionesHasta=26;huellaEquipos=$huella;datosYPermisosPreservados=$true;reintentoYRevisionTransaccional=$true;
+  rechazoReservaInconsistente=$rechazoReserva;rechazoRetornoSinDictamen=$rechazoRetorno;rechazoDictamenAlterado=$rechazoDictamen;rechazoFoliosEquipo=$rechazoFoliosEquipo} |
     ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $script:root 'TestResults/recuperacion-aislada/resultado.json') -Encoding UTF8
 Write-Output 'APROBADO CU-43: respaldo, restauracion, consistencia, autorizacion y rechazo de hash/saldos/folios/objetivos invalidos.'
 """, encoding="utf-8")
-    env = dict(os.environ, ENSAYO_ROOT=str(ROOT), ENSAYO_CONTAINER=container)
+    env = dict(os.environ, ENSAYO_ROOT=str(ROOT), ENSAYO_CONTAINER=container, ENSAYO_HUELLA=fingerprint)
     result = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)],
                  check=False, env=env)
     log = (result.stdout + result.stderr).decode(errors="replace")
@@ -152,8 +196,10 @@ Write-Output 'APROBADO CU-43: respaldo, restauracion, consistencia, autorizacion
     print("APROBADO CU-43. Evidencia en TestResults/recuperacion-aislada/resultado.json")
     print("SHA256 del respaldo:", digest)
 finally:
-    if created_source:
-        source_sql("postgres", "DROP DATABASE " + source + " WITH (FORCE)")
-    if created_container:
-        run(["docker", "stop", container], check=False)
+    try:
+        if created_source:
+            source_sql("postgres", "DROP DATABASE " + source + " WITH (FORCE)")
+    finally:
+        if created_container:
+            run(["docker", "stop", container], check=False)
     print("Recursos temporales retirados; hsp_almacen sin cambios.")
