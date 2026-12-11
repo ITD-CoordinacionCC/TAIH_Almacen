@@ -157,6 +157,11 @@ builder.Services.AddKeyedSingleton<NpgsqlDataSource>("principal", (sp, key) =>
 });
 builder.Services.AddScoped<IEscrituraUbicaciones>(sp =>
     new EscrituraUbicaciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IEstadoUbicacion>(sp =>
+    new EscrituraUbicaciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IConfiguracionUbicacion>(sp =>
+    new EscrituraUbicaciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<IAlternativasUbicacion, LecturaUbicaciones>();
 
 builder.Services.AddScoped<IEscrituraRecepciones>(sp =>
     new EscrituraRecepciones(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));

@@ -2,7 +2,8 @@ using MediatR;
 
 namespace TAIH_Almacen.Api.Presenters.CasosUso.Inventario.Comandos;
 
-public sealed record RegistrarUbicacion(string Almacen, Guid? AreaId, string Clave, string? Descripcion, string Condicion) : IRequest<Guid?>;
+public sealed record RegistrarUbicacion(string Almacen, Guid? AreaId, string Clave, string? Descripcion, string Condicion,
+    string Zona = "SIN-ASIGNAR", decimal? CapacidadMaxima = null, string? UnidadCapacidad = null) : IRequest<Guid?>;
 
 public interface IEscrituraUbicaciones
 {

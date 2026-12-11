@@ -23,7 +23,7 @@ def sql(n,q,service='principal',check=True):
 sql('postgres','CREATE DATABASE '+db)
 try:
  m=pathlib.Path('TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones')
- for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-1]_*.sql'))]:
+ for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-3]_*.sql'))]:
   if p.name.startswith('017_'):
    sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30);")
    previa,posterior=pathlib.Path('infra/postgres/v2/prueba_actualizacion017.sql').read_text(encoding='utf-8-sig').split('-- DESPUES_DE_017')
