@@ -14,6 +14,6 @@ public interface IEstadoUbicacion
 public sealed class CambiarEstadoUbicacionHandler(IEstadoUbicacion ubicaciones)
     : IRequestHandler<CambiarEstadoUbicacion, EstadoUbicacion?>
 {
-    public Task<EstadoUbicacion?> Handle(CambiarEstadoUbicacion request, CancellationToken ct)
-        => ubicaciones.Cambiar(request, ct);
+    public Task<EstadoUbicacion?> Handle(CambiarEstadoUbicacion request, CancellationToken cancellationToken)
+        => ubicaciones.Cambiar(request, cancellationToken);
 }

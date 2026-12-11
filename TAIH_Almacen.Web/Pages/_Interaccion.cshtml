@@ -116,12 +116,12 @@ for(const nombre of [...Object.keys(tareas),...Object.keys(grupos).filter(x=>!ta
  $('inventario-panel').hidden=nombre!=='Inventario';$('recepcion-panel').hidden=nombre!=='Recepción';
  $('solicitudes-panel').hidden=nombre!=='Solicitudes y surtimiento';
  $('prestamos-panel').hidden=nombre!=='Préstamos de equipo';
- $('tarea-ayuda').hidden=['Inventario','Recepción','Solicitudes y surtimiento','Préstamos de equipo'].includes(nombre);
- $('tarea-ayuda').textContent=nombre==='Mantenimiento'
-  ? 'Los reportes de Piso se atienden en las operaciones de esta sección. Cerrar un reporte no desbloquea automáticamente una pieza devuelta; su revisión técnica es un paso separado.'
-  : 'Abre las operaciones de esta sección y selecciona la acción que necesitas. Conserva el folio para continuar con el siguiente paso.';
+ $('mantenimiento-panel').hidden=nombre!=='Mantenimiento';
+ $('tarea-ayuda').hidden=['Inventario','Recepción','Solicitudes y surtimiento','Préstamos de equipo','Mantenimiento'].includes(nombre);
+ $('tarea-ayuda').textContent='Abre las operaciones de esta sección y selecciona la acción que necesitas. Conserva el folio para continuar con el siguiente paso.';
  $('herramientas').open=false;
  selectOptions('process',disponibles.map(p=>[p,titulo(p)]));proceso();
+ if(nombre==='Mantenimiento')document.dispatchEvent(new Event('almacen:mantenimiento'));
  if(nombre==='Inventario')document.dispatchEvent(new Event('almacen:inventario'));
  if(nombre==='Solicitudes y surtimiento')document.dispatchEvent(new Event('almacen:solicitudes'));
  if(nombre==='Préstamos de equipo')document.dispatchEvent(new Event('almacen:prestamos'));
