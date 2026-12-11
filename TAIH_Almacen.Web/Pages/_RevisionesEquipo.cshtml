@@ -1,0 +1,69 @@
+<section id="rv-panel" hidden>
+ <h2>Revisión de equipos devueltos</h2>
+ <p>La devolución no libera la pieza. Registra el dictamen técnico después de revisar el equipo físicamente.</p>
+ <button id="rv-actualizar" type="button">Actualizar equipos pendientes</button>
+ <p id="rv-estado" class="aviso" role="status" aria-live="polite"></p>
+ <div id="rv-lista"></div>
+ <div class="iv-botones"><button id="rv-anterior" type="button" disabled>Anterior</button><button id="rv-siguiente" type="button" disabled>Siguiente</button></div>
+ <form id="rv-form" class="bs-detalle" hidden>
+  <h3 id="rv-equipo" tabindex="-1"></h3>
+  <label>Dictamen<select id="rv-decision" required><option value="">Seleccionar</option><option value="APTO">Apto para volver a prestar</option><option value="REQUIERE_MANTENIMIENTO">Requiere mantenimiento; conservar bloqueo</option></select></label>
+  <label>Motivo y referencia del dictamen técnico<textarea id="rv-motivo" rows="3" maxlength="1000" required></textarea></label>
+  <p class="nota">Un equipo en mantenimiento permanece pendiente. Después de repararlo, registra un nuevo dictamen.</p>
+  <button id="rv-guardar" type="submit">Registrar dictamen</button>
+ </form>
+</section>
+<script>
+(()=>{
+ const get=id=>document.getElementById('rv-'+id);
+ let seleccion=null,operacion=null,desplazamiento=0,revision=0,ocupado=false;
+ const nodo=(tag,texto)=>{const n=document.createElement(tag);n.textContent=texto;return n;};
+ async function api(ruta='',datos){
+  const token=document.getElementById('token').value.trim();
+  const r=await fetch('/api/revisiones-equipo'+ruta,{method:datos?'POST':'GET',
+   headers:{Authorization:'Bearer '+token,...(datos?{'Content-Type':'application/json'}:{})},
+   body:datos?JSON.stringify(datos):undefined,signal:AbortSignal.timeout(15000)});
+  const data=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error(r.status===401?'Tu sesión venció. Vuelve a entrar.':r.status===403?'Tu cuenta no puede registrar dictámenes.':data?.mensaje??'No se pudo completar la operación. Actualiza y revisa el estado de la pieza.');
+  return data;
+ }
+ async function cargar(pagina=0,mensaje=''){
+  const version=++revision;seleccion=null;get('form').hidden=true;get('lista').replaceChildren();
+  get('anterior').disabled=get('siguiente').disabled=true;get('actualizar').disabled=true;
+  get('estado').textContent=mensaje||'Consultando equipos pendientes…';
+  try{
+   const equipos=await api('?desplazamiento='+pagina);if(version!==revision)return;
+   desplazamiento=pagina;
+   for(const e of equipos){
+    const tarjeta=nodo('article','');
+    tarjeta.append(nodo('h3',e.numeroInventario+' · '+e.nombre),nodo('p',e.clave+' · '+(e.ubicacion??'Sin ubicación')+' · Estado operativo: '+e.estadoOperativo+' · Bloqueado para revisión'),
+     nodo('p','Retorno: '+new Date(e.devueltoEn).toLocaleString('es-MX')+' · Condición registrada: '+(e.condicionDevolucion??'Sin verificar')));
+    const abrir=nodo('button','Registrar dictamen');abrir.type='button';
+    abrir.onclick=()=>{if(ocupado)return;seleccion=e;operacion=crypto.randomUUID();get('form').reset();get('form').hidden=false;get('equipo').textContent=e.numeroInventario+' · '+e.nombre;get('equipo').focus();};
+    tarjeta.append(abrir);get('lista').append(tarjeta);
+   }
+   get('estado').textContent=[mensaje,equipos.length?equipos.length+' equipos pendientes en esta página.':'Sin equipos devueltos pendientes de revisión.'].filter(Boolean).join(' ');
+   get('anterior').disabled=pagina===0;get('siguiente').disabled=equipos.length<50;
+  }catch(e){if(version===revision)get('estado').textContent=e.message;}
+  finally{if(version===revision)get('actualizar').disabled=false;}
+ }
+ get('form').onsubmit=async event=>{
+  event.preventDefault();if(ocupado||!seleccion)return;
+  if(!get('motivo').value.trim())return;
+  if(!confirm('¿Registrar el dictamen técnico de '+seleccion.numeroInventario+'?'))return;
+  ocupado=true;get('guardar').disabled=true;get('actualizar').disabled=true;
+  const version=revision;
+  try{
+   const r=await api('/'+seleccion.equipoId,{operacionId:operacion,version:seleccion.version,decision:get('decision').value,motivo:get('motivo').value.trim()});
+   if(version!==revision)return;
+   await cargar(0,r.bloqueadoRevision?'Dictamen registrado. La pieza permanece bloqueada para mantenimiento.':'Dictamen registrado. La pieza puede volver a prestarse.');
+  }catch(e){if(version===revision)get('estado').textContent=e.message+' Si reintentas, conserva los mismos datos.';}
+  finally{ocupado=false;get('guardar').disabled=false;get('actualizar').disabled=false;}
+ };
+ get('actualizar').onclick=()=>{if(!ocupado)cargar();};
+ get('anterior').onclick=()=>{if(!ocupado)cargar(Math.max(0,desplazamiento-50));};
+ get('siguiente').onclick=()=>{if(!ocupado)cargar(desplazamiento+50);};
+ document.addEventListener('almacen:mantenimiento',()=>{get('panel').hidden=!window.almacenPuede?.('RevisionesEquipo','GET');if(!get('panel').hidden)cargar();});
+ document.addEventListener('almacen:acceso',()=>{revision++;seleccion=null;get('panel').hidden=true;get('form').hidden=true;get('lista').replaceChildren();});
+})();
+</script>

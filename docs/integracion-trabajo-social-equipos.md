@@ -1,5 +1,8 @@
 # Prestamo de equipo para el egreso social
 
+La disponibilidad posterior al retorno se controla con el [dictamen tecnico de
+equipos devueltos](revision-equipos-devueltos.md), disponible desde la migracion 026.
+
 Contrato de la implementacion de Almacen para CU-18 y CU-19 de Trabajo Social.
 La API permite solicitar, autorizar con reserva, entregar y devolver piezas.
 La indicacion es responsabilidad clinica; Trabajo Social gestiona el apoyo.

@@ -6,7 +6,7 @@ const grupos={
  'Inventario':['Inventario','CatalogoInsumos','Ubicaciones','Reubicaciones','Rotacion','ExcepcionesRotacion','Caducidades','TramitesCaducidad','Cuarentenas','InventariosFisicos','CapturasFisicas','InvestigacionesConteo','CierresInventario','Kardex','Aperturas'],
  'Solicitudes y surtimiento':['SolicitudesInsumos','EvaluacionesSolicitudes','ReservasSolicitudes','CambiosReservas','SalidasSolicitudes','AcusesSalidas','SeguimientoSolicitudes','FaltantesSolicitudes','DevolucionesInternas','TransferenciasInternas','RepartoExistencias','Mermas','ResolucionesMermas','RetirosLotes'],
  'Préstamos de equipo':['SolicitudesEquipo','ArticulosCatalogo'],
- 'Mantenimiento':['ReportesMantenimiento'],
+ 'Mantenimiento':['ReportesMantenimiento','RevisionesEquipo'],
  'Reabasto y alertas':['Reabasto','SolicitudesReabasto','Alertas','AlertasInsumos'],
  'Planeación y capacidad':['Capacidad','FichasConsumo','Demanda','Deficit','Disponibilidad'],
  'Auditoría y contingencia':['Bitacora','Contingencias','Integraciones']
@@ -109,7 +109,7 @@ const tareas={
  'Recepción':['Recibir mercancía','Registra lo recibido, valida las cantidades y confirma la entrada al almacén.'],
  'Solicitudes y surtimiento':['Atender solicitudes','Autoriza y prepara los insumos solicitados por las áreas del hospital.'],
  'Préstamos de equipo':['Préstamos de equipo','Atiende los apoyos de Trabajo Social y controla cada pieza hasta su devolución.'],
- 'Mantenimiento':['Mantenimiento','Consulta los reportes de falla de Piso y registra su resolución.']
+ 'Mantenimiento':['Mantenimiento','Atiende reportes de falla y registra el dictamen técnico de los equipos devueltos.']
 };
 function construirMenu(preferida=tareaActual){
  $('nav-tareas').replaceChildren();$('nav-otras').replaceChildren();
@@ -128,7 +128,7 @@ function construirMenu(preferida=tareaActual){
  $('inventario-panel').hidden=nombre!=='Inventario'||!window.almacenPuede('Inventario','GET');$('recepcion-panel').hidden=nombre!=='Recepción'||!window.almacenPuede('Recepciones','POST');
  $('solicitudes-panel').hidden=nombre!=='Solicitudes y surtimiento'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/solicitudes-insumos'&&permitida(o));
  $('prestamos-panel').hidden=nombre!=='Préstamos de equipo'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/solicitudes-equipo'&&permitida(o));
- $('mantenimiento-panel').hidden=nombre!=='Mantenimiento'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/reportes-mantenimiento'&&permitida(o));
+ $('mantenimiento-panel').hidden=nombre!=='Mantenimiento'||!catalog.some(o=>o.metodo==='GET'&&['api/reportes-mantenimiento','api/revisiones-equipo'].includes(o.ruta)&&permitida(o));
  $('tarea-ayuda').hidden=true;
  $('tarea-ayuda').textContent='Abre las operaciones de esta sección y selecciona la acción que necesitas. Conserva el folio para continuar con el siguiente paso.';
  $('herramientas').open=false;

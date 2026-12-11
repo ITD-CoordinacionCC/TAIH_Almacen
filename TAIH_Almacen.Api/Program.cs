@@ -16,6 +16,10 @@ using TAIH_Almacen.Api.Presenters.CasosUso.Contingencia;
 using TAIH_Almacen.Api.Presenters.CasosUso.Integraciones;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddAuthorizationBuilder().AddPolicy("RevisarEquipoDevuelto",p=>p.RequireAuthenticatedUser()
+    .RequireRole("ALM_SUPERVISOR_ALMACEN").RequireClaim("modulo","ALM").RequireClaim("permiso","almacen.equipos.revisar"));
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Equipos.IRevisionesEquipo>(sp=>
+    new RevisionesEquipo(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("SolicitarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.solicitar"))
     .AddPolicy("ConsultarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.seguimiento","almacen.equipos.seguimiento.global"))

@@ -1,4 +1,6 @@
 ﻿<section id="mantenimiento-panel" hidden>
+ <div id="mt-reportes">
+ <h2>Reportes de falla de Piso</h2>
  <div class="iv-botones"><button id="mt-listar" type="button">Actualizar reportes abiertos</button></div>
  <p id="mt-estado" class="aviso" role="status" tabindex="-1" hidden></p>
  <div id="mt-lista"></div>
@@ -16,6 +18,8 @@
   <p class="nota">Las piezas devueltas conservan su revisión técnica pendiente.</p>
   <button id="mt-guardar" type="submit">Guardar resolución</button>
  </form>
+ </div>
+ <partial name="_RevisionesEquipo" />
 </section>
 <script>
 (()=>{
@@ -103,7 +107,10 @@
  get('listar').onclick=()=>cargar();
  get('anterior').onclick=()=>cargar(Math.max(0,desplazamiento-50));
  get('siguiente').onclick=()=>cargar(desplazamiento+50);
- document.addEventListener('almacen:mantenimiento',()=>cargar());
+ document.addEventListener('almacen:mantenimiento',()=>{
+  const permitido=window.almacenPuede?.('ReportesMantenimiento','PATCH');
+  get('reportes').hidden=!permitido;if(permitido)cargar();
+ });
  document.addEventListener('almacen:acceso',()=>{formulario.hidden=true;seleccionado=null;if(!document.getElementById('mantenimiento-panel').hidden)cargar();});
 })();
 </script>

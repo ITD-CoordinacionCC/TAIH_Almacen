@@ -24,7 +24,7 @@ def sql(n,q,service='principal',check=True):
 sql('postgres','CREATE DATABASE '+db)
 try:
  m=pathlib.Path('TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones')
- for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-5]_*.sql'))]:
+ for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-6]_*.sql'))]:
   if p.name.startswith('017_'):
    sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30);")
    previa,posterior=pathlib.Path('infra/postgres/v2/prueba_actualizacion017.sql').read_text(encoding='utf-8-sig').split('-- DESPUES_DE_017')
@@ -40,6 +40,7 @@ try:
    sql(db,posterior)
   else:sql(db,p.read_text(encoding='utf-8-sig'))
  sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30) ON CONFLICT(unica) DO NOTHING; GRANT USAGE ON SCHEMA almacen TO almacen_lector,almacen_escritor; GRANT SELECT ON ALL TABLES IN SCHEMA almacen TO almacen_lector; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA almacen TO almacen_escritor; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA almacen TO almacen_escritor; REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON almacen.bitacora FROM almacen_escritor; REVOKE INSERT,UPDATE,DELETE ON almacen.equivalencia_insumo,almacen.propuesta_sustitucion FROM almacen_escritor; REVOKE INSERT,UPDATE,DELETE ON almacen.tramite_caducidad,almacen.reposicion_canje,almacen.plan_inventario_fisico,almacen.captura_inventario_fisico,almacen.investigacion_conteo,almacen.reconteo_fisico,almacen.cierre_inventario_fisico,almacen.partida_cierre_inventario,almacen.origen_recepcion,almacen.excepcion_entrega FROM almacen_escritor;")
+ sql(db,"REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON almacen.revision_equipo_devuelto FROM almacen_escritor;")
  permisos=sql(db,"SELECT bool_or(has_table_privilege('almacen_escritor','almacen.bitacora',p)) FROM unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) AS p;")
  assert permisos.stdout.strip()==b'f','La prueba no debe conceder escritura directa sobre bitacora'
  rechazo_auditoria=sql(db,"SET ROLE almacen_escritor; SELECT almacen.registrar_bitacora_operativa(gen_random_uuid(),'EVENTO_AJENO','salida',gen_random_uuid(),'{}');",check=False)
