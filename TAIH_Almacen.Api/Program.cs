@@ -115,6 +115,7 @@ builder.Services.AddScoped<IEscrituraApertura>(sp =>
     new EscrituraApertura(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 var accesoLocal = builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("AccesoLocal:Habilitado");
 var emisorLocal = new AccesoLocal();
+builder.Services.AddTransient<Microsoft.AspNetCore.Authentication.IClaimsTransformation, PermisosSeguridad>();
 builder.Services.AddAuthentication("Bearer").AddJwtBearer(opciones =>
 {
     if (accesoLocal)

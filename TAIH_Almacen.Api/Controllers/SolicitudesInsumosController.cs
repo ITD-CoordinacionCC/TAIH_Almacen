@@ -23,6 +23,15 @@ public sealed class SolicitudesInsumosController(ISender mediador, ILogger<Solic
     public async Task<IActionResult> Recibir([FromBody] DatosSolicitudInsumos datos, CancellationToken cancelacion)
     {
         var usuario = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (User.HasClaim("rol", "SERVICIO"))
+        {
+            if (!User.HasClaim("almacen_modulo_origen", datos.ModuloOrigen) ||
+                !Guid.TryParse(User.FindFirstValue("area_id"), out var area) || area != datos.AreaSolicitanteId)
+                return Forbid();
+
+            usuario = User.FindFirstValue("almacen_solicitante");
+        }
+
         if (!Guid.TryParse(usuario, out var solicitadoPor))
             return Unauthorized(new { observacion = "El token debe identificar al solicitante con un UUID." });
         if (datos.Partidas is null || datos.Partidas.Any(p => p is null))
