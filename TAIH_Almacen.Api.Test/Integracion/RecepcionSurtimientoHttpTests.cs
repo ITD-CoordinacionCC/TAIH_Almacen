@@ -534,6 +534,28 @@ public sealed class RecepcionSurtimientoHttpTests
         acuseRepetido.EnsureSuccessStatusCode();
         Assert.Equal(confirmacion, await acuseRepetido.Content.ReadFromJsonAsync<ResultadoAcuse>());
 
+        var folioPedido = ganadora == primera ? pedidoPrimero.Folio : pedidoSegundo.Folio;
+        for (var intento = 0; intento < 20; intento++)
+        {
+            using var respuesta = await cliente.GetAsync($"/api/solicitudes-insumos/{folioPedido}/seguimiento");
+            respuesta.EnsureSuccessStatusCode();
+            var seguimiento = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+            var partidaSeguimiento = Assert.Single(seguimiento.GetProperty("partidas").EnumerateArray());
+            if (partidaSeguimiento.GetProperty("entregada").GetDecimal() == 0 && intento < 19)
+            {
+                await Task.Delay(150);
+                continue;
+            }
+            Assert.Equal("SURTIDA_PARCIAL", seguimiento.GetProperty("estado").GetString());
+            Assert.Equal(300m, partidaSeguimiento.GetProperty("aprobada").GetDecimal());
+            Assert.Equal(200m, partidaSeguimiento.GetProperty("despachada").GetDecimal());
+            Assert.Equal(199m, partidaSeguimiento.GetProperty("entregada").GetDecimal());
+            Assert.Equal(100m, partidaSeguimiento.GetProperty("pendiente").GetDecimal());
+            Assert.Equal(salida.Folio, Assert.Single(seguimiento.GetProperty("comprobantes").EnumerateArray())
+                .GetProperty("folio").GetString());
+            break;
+        }
+
         await using var verificar = db.CreateCommand("""
             SELECT e.cantidad,e.reservada,
                    (SELECT count(*) FROM almacen.movimiento WHERE referencia_id=@operacion),
@@ -707,6 +729,87 @@ public sealed class RecepcionSurtimientoHttpTests
         Assert.Equal(2L, filas.GetInt64(3));
     }
 
+    [ConIntegracionSurtimiento]
+    public async Task AutorizacionParcialPersisteCantidadYMotivoSinPermitirAutoautorizacion()
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ADMIN")!);
+        using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:AlmacenEscritura"] = Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ESCRITOR")
+            }));
+            host.ConfigureServices(services => services.AddAuthentication(o =>
+            {
+                o.DefaultAuthenticateScheme = "Integracion";
+                o.DefaultChallengeScheme = "Integracion";
+            }).AddScheme<AuthenticationSchemeOptions, Identidad>("Integracion", _ => {}));
+        });
+        using var cliente = app.CreateClient();
+        var area = Guid.NewGuid();
+        var autorizador = Guid.NewGuid();
+        var clave = $"CU15-{area:N}"[..20];
+        await using (var preparar = db.CreateCommand("""
+            INSERT INTO almacen.area_ref(area_id,clave,nombre,modulo)
+            VALUES (@area,@clave,'Area de prueba CU-15','BS');
+            INSERT INTO almacen.articulo(clave,nombre,categoria_id,unidad_medida)
+            SELECT @clave,@clave,id,'PZA' FROM almacen.categoria WHERE clave='CURACION';
+            """))
+        {
+            preparar.Parameters.AddWithValue("area", area);
+            preparar.Parameters.AddWithValue("clave", clave);
+            await preparar.ExecuteNonQueryAsync();
+        }
+
+        using var creada = await cliente.PostAsJsonAsync("/api/solicitudes-insumos",
+            new DatosSolicitudInsumos(Guid.NewGuid(), area, "BS", "NORMAL", [new(clave, 10)]));
+        Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
+        var registrada = await creada.Content.ReadFromJsonAsync<ResultadoSolicitudInsumos>();
+        var solicitud = registrada!.Id!.Value;
+        var ruta = $"/api/solicitudes-insumos/{solicitud}/evaluacion";
+        const string motivo = "Solo se requieren ocho piezas en este turno";
+
+        async Task<HttpResponseMessage> Evaluar(Guid usuario, string? justificacion)
+        {
+            using var peticion = new HttpRequestMessage(HttpMethod.Patch, ruta);
+            peticion.Headers.Add("X-Usuario-Prueba", usuario.ToString());
+            peticion.Content = JsonContent.Create(new DatosEvaluacionSolicitud("APROBAR", null,
+                [new(clave, 8, justificacion)]));
+            return await cliente.SendAsync(peticion);
+        }
+
+        using (var propia = await Evaluar(Identidad.Usuario, motivo))
+            Assert.Equal(HttpStatusCode.Conflict, propia.StatusCode);
+        using (var sinMotivo = await Evaluar(autorizador, null))
+            Assert.Equal(HttpStatusCode.BadRequest, sinMotivo.StatusCode);
+        using (var aprobada = await Evaluar(autorizador, motivo))
+        {
+            aprobada.EnsureSuccessStatusCode();
+            var resultado = await aprobada.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(registrada.Folio, resultado.GetProperty("folio").GetString());
+            Assert.Equal("APROBAR", resultado.GetProperty("decision").GetString());
+        }
+
+        await using var verificar = db.CreateCommand("""
+            SELECT s.estado, s.autorizado_por, d.cantidad_solicitada, d.cantidad_autorizada,
+                   b.detalle->'partidas'->0->>'motivo', b.usuario_id
+            FROM almacen.requisicion_interna s
+            JOIN almacen.requisicion_detalle d ON d.requisicion_id=s.id
+            JOIN almacen.bitacora b ON b.entidad_id=s.id AND b.accion='SOLICITUD_AUTORIZADA'
+            WHERE s.id=@id
+            """);
+        verificar.Parameters.AddWithValue("id", solicitud);
+        await using var filas = await verificar.ExecuteReaderAsync();
+        Assert.True(await filas.ReadAsync());
+        Assert.Equal("AUTORIZADA", filas.GetString(0));
+        Assert.Equal(autorizador, filas.GetGuid(1));
+        Assert.Equal(10m, filas.GetDecimal(2));
+        Assert.Equal(8m, filas.GetDecimal(3));
+        Assert.Equal(motivo, filas.GetString(4));
+        Assert.Equal(autorizador, filas.GetGuid(5));
+        Assert.False(await filas.ReadAsync());
+    }
+
     public sealed class Identidad(IOptionsMonitor<AuthenticationSchemeOptions> opciones,ILoggerFactory logger,UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(opciones,logger,encoder)
     {
@@ -717,7 +820,7 @@ public sealed class RecepcionSurtimientoHttpTests
                 "almacen.transferencias.autorizar","almacen.transferencias.despachar","almacen.transferencias.recibir",
                 "almacen.solicitudes.reservar","almacen.solicitudes.despachar","almacen.lotes.retirar",
                 "almacen.sustituciones.gestionar","almacen.sustituciones.dictaminar","almacen.solicitudes.seguimiento.global","almacen.solicitudes.recibir",
-                "almacen.solicitudes.crear","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer","almacen.catalogo.leer","almacen.solicitudes.devolver"};
+                "almacen.solicitudes.crear","almacen.solicitudes.autorizar","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer","almacen.catalogo.leer","almacen.solicitudes.devolver"};
             var usuario = Guid.TryParse(Request.Headers["X-Usuario-Prueba"].ToString(), out var actor)
                 ? actor : Usuario;
             var claims=permisos.Select(p=>new Claim("permiso",p)).Append(new Claim(ClaimTypes.NameIdentifier,usuario.ToString()));
