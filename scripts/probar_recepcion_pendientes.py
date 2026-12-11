@@ -23,7 +23,7 @@ def sql(n,q,service='principal',check=True):
 sql('postgres','CREATE DATABASE '+db)
 try:
  m=pathlib.Path('TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones')
- for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-3]_*.sql'))]:
+ for p in [pathlib.Path('infra/postgres/v2/esquema.sql'),*sorted(m.glob('00[3-9]_*.sql')),*sorted(m.glob('01[0-9]_*.sql')),*sorted(m.glob('02[0-4]_*.sql'))]:
   if p.name.startswith('017_'):
    sql(db,"INSERT INTO almacen.politica_caducidad(unica,zona_horaria,dias_aviso) VALUES(true,'America/Mexico_City',30);")
    previa,posterior=pathlib.Path('infra/postgres/v2/prueba_actualizacion017.sql').read_text(encoding='utf-8-sig').split('-- DESPUES_DE_017')
@@ -71,6 +71,16 @@ try:
  if r.returncode:print('\n'.join(line for line in out.splitlines() if any(x in line for x in ['Exception','Expected:','Actual:','PL/pgSQL','line ','FAIL','Pruebas totales','Correcto:','Con error:']))[-7000:])
  else:print(out[-1000:])
  if r.returncode:raise RuntimeError('Fallo la regresion')
+ semilla_ts=pathlib.Path('infra/postgres/v2/datos-prueba-prestamo-ts.sql').read_text(encoding='utf-8-sig')
+ sql(db,semilla_ts)
+ sql(db,semilla_ts)
+ piezas_ts=sql(db,"SELECT count(*) FROM almacen.equipo_hospitalario WHERE numero_inventario='INV-TS-PRUEBA-001'")
+ assert piezas_ts.stdout.strip()==b'1','La semilla TS debe ser idempotente'
+ # Repetir la semilla despues de un uso no debe devolver o desbloquear la pieza.
+ sql(db,"UPDATE almacen.equipo_hospitalario SET bloqueado_revision=true WHERE numero_inventario='INV-TS-PRUEBA-001'")
+ sql(db,semilla_ts)
+ assert sql(db,"SELECT bloqueado_revision FROM almacen.equipo_hospitalario WHERE numero_inventario='INV-TS-PRUEBA-001'").stdout.strip()==b't'
+ print('Semilla TS repetible sin duplicados ni desbloqueo de equipo usado')
  print('Nueve scripts SQL aprobados, incluida actualizacion 017 con datos previos y rechazo de duplicados historicos')
 finally:
  sql('postgres','DROP DATABASE '+db+' WITH (FORCE)')

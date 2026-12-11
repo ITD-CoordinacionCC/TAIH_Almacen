@@ -16,6 +16,15 @@ using TAIH_Almacen.Api.Presenters.CasosUso.Contingencia;
 using TAIH_Almacen.Api.Presenters.CasosUso.Integraciones;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("SolicitarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.solicitar"))
+    .AddPolicy("ConsultarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.seguimiento","almacen.equipos.seguimiento.global"))
+    .AddPolicy("AutorizarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.autorizar"))
+    .AddPolicy("EntregarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.entregar"))
+    .AddPolicy("DevolverEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.devolver"))
+    .AddPolicy("CancelarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.cancelar"));
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Equipos.IPrestamosEquipo>(sp=>
+    new PrestamosEquipo(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddControllers();
 if (builder.Environment.IsDevelopment())
 {
