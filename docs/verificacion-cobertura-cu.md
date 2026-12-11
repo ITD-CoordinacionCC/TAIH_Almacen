@@ -25,23 +25,17 @@ la lectura de aserciones usan administrador. El servicio de caducidades se
 registra explícitamente en su host de prueba para ejercitar su ejecución
 inmediata; no se espera una hora ni se cambia la configuración del ambiente.
 
-## Hallazgo de CU-02
+## Correcciones verificadas
 
-`Cu02NoPermiteInhabilitarUbicacionConSaldo` exige que la persistencia impida al
-escritor inhabilitar una ubicación con existencias. La operación se realiza por
-SQL porque actualmente no existe un endpoint de inactivación. Esta comprobación
-no representa una llamada HTTP que haya fallado: detecta que el criterio no
-tiene una operación y una protección completas. La prueba permanece sin omitir
-para conservar visible el resultado; no se ha cambiado código de negocio.
+La proteccion del criterio de CU-02 se implementa con las migraciones 022 y 023,
+la operacion de cambio de estado y la configuracion de capacidad/perfil. Se
+conserva la prueba original del escritor y se agregan escenarios HTTP y de
+concurrencia; consultar [CU-02](CU02-estado-ubicaciones.md).
 
-## Contrato de reintento en devoluciones
-
-La prueba de reintento idéntico de CU-23 comprueba primero que el saldo y el
-registro no se dupliquen, y después exige devolver la respuesta original,
-conforme a la regla transversal del catálogo. La implementación actual
-responde `409` al repetir la operación: protege el saldo, pero no satisface
-esa respuesta de reintento. Esta diferencia se conserva como prueba fallida
-independiente de los escenarios de reintegro, cuarentena y merma.
+La prueba de reintento identico de CU-23 comprueba que no se dupliquen saldo ni
+registro y exige devolver el resultado original. La correccion de este contrato
+se incorporo desde `develop` (commit `ba4daa8`); la expectativa de la prueba no
+se relajo ni se omitio el escenario.
 
 ## Ensayo de recuperación
 

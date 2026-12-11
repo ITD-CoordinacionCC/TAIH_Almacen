@@ -119,5 +119,5 @@ capacidad/perfil/unidades y competencia de entradas de artículos distintos.
 python scripts/probar_recepcion_pendientes.py
 ```
 
-La prueba pendiente de reintento de devoluciones CU-23 es independiente de este
-cambio y no se omite ni se altera para obtener una suite completamente verde.
+La correccion del reintento de devoluciones CU-23 se incorporo desde `develop`.
+La prueba original conserva su expectativa y se ejecuta junto con CU-02.
