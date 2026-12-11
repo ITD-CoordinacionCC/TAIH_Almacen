@@ -591,6 +591,33 @@ public sealed class RecepcionSurtimientoHttpTests
         Assert.Equal(50m, verCierre.GetDecimal(1));
         Assert.Equal(1L, verCierre.GetInt64(2));
         Assert.Equal(1L, verCierre.GetInt64(3));
+        await verCierre.DisposeAsync();
+
+        const string rutaDevolucion = "/api/devoluciones-internas";
+        var devolucion = new DatosDevolucionInterna(Guid.NewGuid(), detalle, 1, "SELLADO", "Sobrante", "REINTEGRO");
+        using var primeraDevolucion = await cliente.PostAsJsonAsync(rutaDevolucion, devolucion);
+        primeraDevolucion.EnsureSuccessStatusCode();
+        var registradaDevolucion = await primeraDevolucion.Content.ReadFromJsonAsync<DevolucionInternaResultado>();
+        Assert.Equal(199m, registradaDevolucion!.PendienteDeDevolver);
+
+        using var otraDevolucion = await cliente.PostAsJsonAsync(rutaDevolucion, devolucion with { OperacionId = Guid.NewGuid() });
+        otraDevolucion.EnsureSuccessStatusCode();
+        using var reintentoDevolucion = await cliente.PostAsJsonAsync(rutaDevolucion, devolucion);
+        reintentoDevolucion.EnsureSuccessStatusCode();
+        Assert.Equal(registradaDevolucion, await reintentoDevolucion.Content.ReadFromJsonAsync<DevolucionInternaResultado>());
+
+        using var datosDistintos = await cliente.PostAsJsonAsync(rutaDevolucion, devolucion with { Cantidad = 2 });
+        Assert.Equal(HttpStatusCode.Conflict, datosDistintos.StatusCode);
+        await using var saldoDevuelto = db.CreateCommand("""
+            SELECT e.cantidad, (SELECT count(*) FROM almacen.movimiento WHERE referencia_id=@operacion)
+            FROM almacen.existencia e WHERE e.id=@existencia
+            """);
+        saldoDevuelto.Parameters.AddWithValue("operacion", devolucion.OperacionId);
+        saldoDevuelto.Parameters.AddWithValue("existencia", existencia);
+        await using var devoluciones = await saldoDevuelto.ExecuteReaderAsync();
+        Assert.True(await devoluciones.ReadAsync());
+        Assert.Equal(152m, devoluciones.GetDecimal(0));
+        Assert.Equal(1L, devoluciones.GetInt64(1));
 
     }
 
@@ -690,7 +717,7 @@ public sealed class RecepcionSurtimientoHttpTests
                 "almacen.transferencias.autorizar","almacen.transferencias.despachar","almacen.transferencias.recibir",
                 "almacen.solicitudes.reservar","almacen.solicitudes.despachar","almacen.lotes.retirar",
                 "almacen.sustituciones.gestionar","almacen.sustituciones.dictaminar","almacen.solicitudes.seguimiento.global","almacen.solicitudes.recibir",
-                "almacen.solicitudes.crear","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer","almacen.catalogo.leer"};
+                "almacen.solicitudes.crear","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer","almacen.catalogo.leer","almacen.solicitudes.devolver"};
             var usuario = Guid.TryParse(Request.Headers["X-Usuario-Prueba"].ToString(), out var actor)
                 ? actor : Usuario;
             var claims=permisos.Select(p=>new Claim("permiso",p)).Append(new Claim(ClaimTypes.NameIdentifier,usuario.ToString()));
