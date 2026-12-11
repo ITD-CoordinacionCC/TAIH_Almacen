@@ -333,6 +333,7 @@ if (app.Environment.IsDevelopment())
 }
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/salud", () => Results.Ok(new { estado = "disponible" })).AllowAnonymous();
 app.MapControllers();
 await app.RunAsync();
 

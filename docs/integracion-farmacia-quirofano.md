@@ -121,3 +121,41 @@ metadata por HTTPS. Las rutas conservan sus políticas de permisos. Faltan una
 prueba con el JWT del entorno compartido y la resolución del ámbito por área.
 No enviar `client_id` ni `client_secret` hasta que Seguridad habilite las
 cuentas de servicio para integraciones reales.
+
+## Demostración local de Farmacia
+
+Usar una base de pruebas con las migraciones y
+`infra/postgres/v2/datos-prueba-integracion.sql`. La semilla deja 45
+tabletas, un lote vigente y la presentación `CAJA-30` para `010000104200`.
+
+1. Crear la requisición con el ejemplo de dos cajas de esta guía. Guardar
+   el `id` y el `folio` de la respuesta. Se solicitan 60 tabletas.
+2. Autorizar con un usuario distinto del solicitante y permiso
+   `almacen.solicitudes.autorizar` mediante
+   `PATCH /api/solicitudes-insumos/{id}/evaluacion`.
+   Cuerpo: `{"decision":"APROBAR","partidas":[{"clave":"010000104200","cantidadAutorizada":60}]}`.
+3. Reservar con `POST /api/solicitudes-insumos/{id}/reservas`, sin cuerpo.
+   Debe reservar hasta las 45 unidades disponibles si el saldo sigue intacto.
+4. Despachar una caja mediante `POST /api/solicitudes-insumos/{id}/salidas`.
+   Cuerpo: `{"operacionId":"<UUID_NUEVO>","lineas":[{"existenciaId":"<UUID_DEL_SALDO>","presentacionId":"<UUID_DE_CAJA_30>","cantidad":1}]}`.
+   El operador puede consultar los dos UUID en la base de prueba:
+   ```sql
+   SELECT e.id AS existencia_id, p.id AS presentacion_id
+   FROM almacen.existencia e
+   JOIN almacen.articulo a ON a.id = e.articulo_id
+   JOIN almacen.ubicacion u ON u.id = e.ubicacion_id
+   JOIN almacen.presentacion_articulo p ON p.articulo_id = a.id
+   WHERE a.clave = '010000104200'
+     AND u.clave = 'INT-PRUEBAS-01' AND p.clave = 'CAJA-30';
+   ```
+5. Consultar el seguimiento por folio. Debe decir `SURTIDA_PARCIAL`,
+   con 60 aprobadas, 30 despachadas y 30 pendientes. Descargar el
+   comprobante de la salida. Debe mostrar una caja de 30, lote y caducidad.
+6. Registrar el acuse con el área de Farmacia. Para aceptar todo el envío,
+   enviar 30 aceptadas y 0 rechazadas. Consultar nuevamente el seguimiento:
+   deben aparecer 30 entregadas y 30 pendientes. Dar tiempo a que los
+   cambios lleguen a la réplica antes de volver a consultar.
+
+Usar cuentas o tokens locales de prueba en la demostración. Para reservar
+se requiere `almacen.solicitudes.reservar` y para despachar
+`almacen.solicitudes.despachar`.

@@ -23,6 +23,43 @@ public sealed class RegistroDevolucionInterna(NpgsqlDataSource principal) : IReg
             return cmd;
         }
 
+        await using (var bloqueo = Crear("SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text), 23))"))
+            await bloqueo.ExecuteNonQueryAsync(ct);
+
+        await using (var anterior = Crear("""
+            SELECT b.detalle ->> 'partidaSalidaId', b.detalle ->> 'folioSalida',
+                d.cantidad, d.motivo, d.recibido_por,
+                b.detalle ->> 'Condicion', b.detalle ->> 'Resolucion',
+                COALESCE((b.detalle ->> 'pendienteDeDevolver')::numeric,
+                    s.cantidad - (
+                        SELECT SUM(dp.cantidad)
+                        FROM almacen.bitacora bp
+                        JOIN almacen.devolucion_area dp ON dp.id = bp.entidad_id
+                        WHERE bp.entidad = 'devolucion_area' AND bp.accion = 'DEVOLUCION_INTERNA'
+                          AND bp.detalle ->> 'partidaSalidaId' = CAST(@partida AS text)
+                          AND bp.id <= b.id
+                    ))
+            FROM almacen.devolucion_area d
+            JOIN almacen.bitacora b ON b.entidad_id = d.id
+                AND b.entidad = 'devolucion_area' AND b.accion = 'DEVOLUCION_INTERNA'
+            LEFT JOIN almacen.salida_detalle s ON s.id = @partida
+            WHERE d.id = @id
+            """))
+        {
+            await using var previa = await anterior.ExecuteReaderAsync(ct);
+            if (await previa.ReadAsync(ct))
+            {
+                if (previa.GetString(0) != devolucion.PartidaSalidaId.ToString() ||
+                    previa.GetDecimal(2) != devolucion.Cantidad || previa.GetString(3) != devolucion.Motivo ||
+                    previa.GetGuid(4) != devolucion.Operador || previa.GetString(5) != devolucion.Condicion ||
+                    previa.GetString(6) != devolucion.Resolucion)
+                    throw new DevolucionInvalidaException("La operacion ya se registro con datos distintos.");
+
+                return new(devolucion.OperacionId, previa.GetString(1), previa.GetDecimal(2),
+                    previa.GetDecimal(7), previa.GetString(6));
+            }
+        }
+
         string folio;
         decimal entregada;
         bool apta;
@@ -139,7 +176,8 @@ public sealed class RegistroDevolucionInterna(NpgsqlDataSource principal) : IReg
             folioSalida = folio,
             devolucion.Condicion,
             devolucion.Resolucion,
-            devolucion.Motivo
+            devolucion.Motivo,
+            pendienteDeDevolver = entregada - devuelta - devolucion.Cantidad
         }));
         await auditoria.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
