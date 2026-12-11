@@ -1,0 +1,126 @@
+<script>
+const catalog=JSON.parse(document.querySelector('#catalog').textContent);
+const $=id=>document.getElementById(id);
+const grupos={
+ 'Recepción':['EntregasPrevistas','OrigenesRecepcion','Recepciones','ExcepcionesEntrega','InspeccionesResguardo'],
+ 'Inventario':['Inventario','CatalogoInsumos','Ubicaciones','Reubicaciones','Rotacion','ExcepcionesRotacion','Caducidades','TramitesCaducidad','Cuarentenas','InventariosFisicos','CapturasFisicas','InvestigacionesConteo','CierresInventario','Kardex','Aperturas'],
+ 'Solicitudes y surtimiento':['SolicitudesInsumos','EvaluacionesSolicitudes','ReservasSolicitudes','CambiosReservas','SalidasSolicitudes','AcusesSalidas','SeguimientoSolicitudes','FaltantesSolicitudes','DevolucionesInternas','TransferenciasInternas','RepartoExistencias','Mermas','ResolucionesMermas','RetirosLotes'],
+ 'Reabasto y alertas':['Reabasto','SolicitudesReabasto','Alertas','AlertasInsumos'],
+ 'Planeación y capacidad':['Capacidad','FichasConsumo','Demanda','Deficit','Disponibilidad'],
+ 'Auditoría y contingencia':['Bitacora','Contingencias','Integraciones']
+};
+function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n}
+function titulo(s){return s.replace(/([a-záéíóú])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase())}
+const otros=[...new Set(catalog.map(o=>o.proceso))].filter(s=>!Object.values(grupos).flat().includes(s));
+if(otros.length)grupos['Otros procesos']=otros;
+let current,readers,revision=0;
+function selectOptions(id,items){$(id).replaceChildren(...items.map(([value,name])=>new Option(name,value)))}
+function proceso(){
+ const ops=catalog.filter(o=>o.proceso===$('process').value);
+ selectOptions('operation',ops.map(o=>[catalog.indexOf(o),titulo(o.accion)]));operation();
+}
+function campo(parent,name,t,required,body){
+ if(t.clase==='objeto'||t.clase==='lista'){
+  const box=el('fieldset');box.append(el('legend',titulo(name)));parent.append(box);
+  if(t.clase==='objeto'){
+   const props=t.campos.map(p=>[p.nombre,campo(box,p.nombre,p.tipo,p.obligatorio,true)]);
+   return ()=>Object.fromEntries(props.map(([k,read])=>[k,read()]).filter(([,v])=>v!==undefined));
+  }
+  const filas=new Map();const add=el('button','Agregar elemento');add.type='button';box.append(add);
+  add.onclick=()=>{const row=el('fieldset');box.insertBefore(row,add);const read=campo(row,'Elemento',t.elemento,true,body);
+   const quitar=el('button','Quitar');quitar.type='button';quitar.onclick=()=>{row.remove();filas.delete(row)};row.append(quitar);filas.set(row,read)};
+  if(required)add.click();return ()=>Array.from(filas.values(),read=>read());
+ }
+ const label=el('label',titulo(name));parent.append(label);
+ const input=el(t.clase==='enum'?'select':'input');label.append(input);
+ if(t.clase==='enum'){input.add(new Option('Seleccionar',''));t.opciones.forEach((v,i)=>input.add(new Option(v,body?t.valores[i]:v)))}
+ else{input.type=t.clase;if(t.clase==='number')input.step='any'}
+ input.dataset.campo=name;input.dataset.obligatorio=String(required);
+ input.required=required&&t.clase!=='checkbox';
+ if(name.toLowerCase()==='operacionid')input.value=crypto.randomUUID();
+ return ()=>{if(t.clase==='json' && input.value)return JSON.parse(input.value);if(t.clase==='checkbox')return input.checked;if(input.value==='')return undefined;
+ if(t.clase==='number'||(body&&t.clase==='enum'))return Number(input.value);
+ if(t.clase==='datetime-local')return new Date(input.value).toISOString();return input.value};
+}
+function operation(){
+ revision++;current=catalog[Number($('operation').value)];$('fields').replaceChildren();$('result').replaceChildren();$('status').textContent='';
+ readers=current.campos.map(p=>[p,campo($('fields'),p.origen==='Body'?'Datos':p.nombre,p.tipo,p.obligatorio,p.origen==='Body')]);
+ $('run').textContent=current.metodo==='GET'?'Consultar':titulo(current.accion);
+ if(current.proceso==='Inventario'){
+  for(const input of $('fields').querySelectorAll('[data-campo]'))
+   if(['unidad','almacen'].includes(input.dataset.campo.toLowerCase())) input.required=true;
+ }
+ $('run').textContent=$('practice').checked?'Probar con datos simulados':$('run').textContent;
+}
+function mostrar(v){
+ if(v===null||typeof v!=='object')return el('span',v===null?'—':String(v));
+ if(Array.isArray(v)&&!v.length)return el('p','Sin registros.');
+ const table=el('table');
+ for(const [k,val] of Object.entries(v)){const row=el('tr');row.append(el('th',Array.isArray(v)?String(Number(k)+1):titulo(k)));
+ const cell=el('td');cell.append(mostrar(val));row.append(cell);table.append(row)}return table;
+}
+$('session').onclick=()=>$('login').showModal();
+if ($('local')) $('local').onclick=async()=>{
+ try {
+  const response=await fetch('/desarrollo/acceso',{method:'POST'});
+  if (!response.ok) throw new Error();
+  $('token').value=(await response.json()).token;
+  $('session').textContent='Almacén de prueba';
+  $('status').textContent='Acceso local activo.';
+ } catch { $('status').textContent='No se pudo obtener el acceso local.'; }
+};
+$('practice').onchange=()=>{
+ operation();
+ $('practice-note').hidden=!$('practice').checked;
+};
+$('example').onclick=()=>{
+ $('practice').checked=true;
+ $('practice-note').hidden=false;
+ $('run').textContent='Probar con datos simulados';
+ const valores={unidad:'UNIDAD-PRUEBA',almacen:'CENTRAL',clave:'DEMO-GASA',lote:'DEMO-001',ubicacion:'DEMO-A01',folio:'DEMO-001',condicion:'CORRECTA'};
+ for(const campo of $('fields').querySelectorAll('[data-campo]')){
+  const nombre=campo.dataset.campo.toLowerCase();
+  if(campo.tagName==='SELECT'){campo.selectedIndex=0;continue;}
+  if(campo.type==='checkbox')continue;
+  if(campo.type==='number'){campo.value=1;continue;}
+  if(campo.type.startsWith('date')){
+   const fecha=new Date(Date.now()+(nombre==='hasta'?86400000:0));
+   campo.value=fecha.toISOString().slice(0,campo.type==='date'?10:16);continue;
+  }
+  campo.value=valores[nombre]??(nombre.endsWith('id')?crypto.randomUUID():campo.required?'Ejemplo':'');
+ }
+ $('status').textContent='Ejemplo cargado. Ejecuta la operación para ver el resultado simulado.';
+};
+$('process').onchange=proceso;$('operation').onchange=operation;
+for(const [nombre,lista] of Object.entries(grupos)){
+ const disponibles=lista.filter(p=>catalog.some(o=>o.proceso===p));if(!disponibles.length)continue;
+ const btn=el('button',nombre);$('nav').append(btn);btn.onclick=()=>{
+ for(const b of $('nav').children)b.setAttribute('aria-current',String(b===btn));
+ $('heading').textContent=nombre;selectOptions('process',disponibles.map(p=>[p,titulo(p)]));proceso()};
+}
+$('nav').firstElementChild?.click();
+$('form').onsubmit=async event=>{
+ event.preventDefault();const inicio=revision;const {metodo}=current;
+ let ruta=current.ruta,body;const query=new URLSearchParams();
+ for(const [p,read] of readers){const v=read();if(v===undefined)continue;
+ if(p.origen==='Path')ruta=ruta.replace(new RegExp('\\{'+p.nombre+'(?::[^}]+)?\\}','i'),encodeURIComponent(v));
+ else if(p.origen==='Body')body=v;else query.set(p.nombre,v)}
+ 
+ if($('practice').checked){
+  $('status').textContent='Resultado simulado de práctica. Operación: '+titulo(current.accion);
+  const ejemplo=current.proceso==='Inventario'&&metodo==='GET'
+   ? [{clave:'DEMO-GASA',articulo:'Gasa estéril',almacen:'CENTRAL',ubicacion:'DEMO-A01',cantidad:100,reservada:20,disponible:80,lote:'DEMO-001'}]
+   : {simulado:true,operacion:titulo(current.accion),datos:body??Object.fromEntries(query),id:'47000000-0000-0000-0000-000000000010',mensaje:'Ejemplo de respuesta para conocer el formulario.'};
+  $('result').replaceChildren(mostrar(ejemplo));return;
+ }
+ if(metodo!=='GET'&&!confirm('¿Confirmar la operación «'+titulo(current.accion)+'»?'))return;
+ const headers={};if($('token').value.trim())headers.Authorization='Bearer '+$('token').value.trim();
+ if(body!==undefined)headers['Content-Type']='application/json';
+ $('run').disabled=true;$('status').textContent='Procesando…';$('result').replaceChildren();
+ try{const r=await fetch('/'+ruta+'?'+query,{method:metodo,headers,body:JSON.stringify(body)});const raw=await r.text();
+ if(inicio!==revision)return;
+ $('status').textContent=r.ok?'Operación completada.':r.status===401?'Introduce tu token en Acceso.':r.status===403?'Tu usuario carece del permiso requerido.':'La operación devolvió un error ('+r.status+').';
+ if(raw){let data;try{data=JSON.parse(raw)}catch{data=raw}$('result').append(mostrar(data))}
+ }catch{if(inicio===revision)$('status').textContent='No se pudo contactar con la API.'}finally{$('run').disabled=false}
+};
+</script>

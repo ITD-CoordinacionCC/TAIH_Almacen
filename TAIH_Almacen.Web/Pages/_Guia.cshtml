@@ -1,0 +1,46 @@
+<script>
+const demostraciones={
+ 'Recepción':[
+  ['Preparar la entrega','Folio DEMO-REC-001, documento DEMO-FACT-001, gasa estéril, 100 piezas, lote DEMO-001, caducidad dentro de un año y ubicación DEMO-A01.'],
+  ['Revisar y validar','Registrar 95 piezas aceptadas y 5 rechazadas por daño. La suma debe corresponder a las 100 recibidas.'],
+  ['Confirmar y consultar','Confirmar una sola vez. El resultado esperado del escenario es una entrada de 95 piezas y su comprobante. Reintentar debe conservar una sola entrada.']
+ ],
+ 'Inventario':[
+  ['Consultar existencias','Unidad UNIDAD-PRUEBA, almacén CENTRAL, clave DEMO-GASA, lote DEMO-001 y ubicación DEMO-A01. Saldo de ejemplo: 100 físicas, 20 reservadas, 80 disponibles.'],
+  ['Revisar rotación y caducidad','Comparar dos lotes con vencimiento a 30 y 180 días. Revisar la selección del lote de menor vigencia y los motivos de una excepción.'],
+  ['Contar y conciliar','Foto inicial de 100 piezas y conteo de 98. La diferencia de 2 pasa a investigación y autorización antes del ajuste. Consultar el kárdex y el comprobante final.'],
+  ['Ubicación y cuarentena','Mover 10 piezas entre ubicaciones conserva el total físico. Retener 5 en cuarentena reduce el disponible sin descontarlas del saldo físico.']
+ ],
+ 'Solicitudes y surtimiento':[
+  ['Solicitar y autorizar','Folio DEMO-SOL-001, servicio URG, gasa estéril, 10 piezas solicitadas y 10 autorizadas.'],
+  ['Reservar y surtir parcialmente','Reservar 10, entregar 6 y consultar 4 pendientes. Registrar el acuse de la primera entrega.'],
+  ['Completar o devolver','Entregar las 4 pendientes y consultar ambos comprobantes. Practicar una devolución trazable de 2 piezas con su motivo.'],
+  ['Traslados y bajas','Transferir 5 piezas con origen y destino identificados. Comparar esa operación con reportar 2 piezas dañadas como merma y autorizar su resolución.']
+ ],
+ 'Reabasto y alertas':[
+  ['Detectar faltante','Insumo DEMO-GASA, disponible 8, mínimo 20 y objetivo 50. Propuesta ilustrativa de reposición de 42 piezas.'],
+  ['Solicitar y dar seguimiento','Usar folio DEMO-REA-001. Registrar solicitud, consultar estado y asociar la recepción cuando se atienda.'],
+  ['Acusar una alerta','Configurar un insumo crítico de URG y llevar su disponible a cero en una base de pruebas. Enfermería consulta pendientes y registra el acuse. Recuperar existencias cierra el episodio.']
+ ],
+ 'Planeación y capacidad':[
+  ['Definir consumo','Tipo de atención DEMO-CURACION, unidad ATENCION. Ficha con 2 gasas y 1 jeringa por atención. Aprobar antes de calcular cobertura.'],
+  ['Comparar capacidad y demanda','Con 80 gasas y 30 jeringas disponibles, la capacidad ilustrativa es 30 atenciones y la jeringa es el limitante. Demanda de 40 implica déficit de 10.'],
+  ['Consultar por servicio','Elegir servicio, tipo de atención y fechas. Revisar la fecha del cálculo y consultar nuevamente después de un compromiso. Los UUID deben corresponder al catálogo del entorno real.']
+ ],
+ 'Auditoría y contingencia':[
+  ['Buscar evidencias','Consultar folio DEMO-REC-001 o DEMO-SOL-001, rango de los últimos 7 días y límite 100. Revisar actor, movimiento y comprobante.'],
+  ['Capturar contingencia','Folio físico DEMO-CONT-001, 3 gasas entregadas, responsable y fecha de la operación. Al conciliar, conservar una sola aplicación del movimiento.'],
+  ['Supervisar integración','Revisar evento pendiente, intento y respuesta. Reprocesar conserva el identificador para evitar duplicar la operación en el destino.']
+ ]
+};
+function actualizarGuia(){
+ const contenedor=document.getElementById('guide');
+ contenedor.replaceChildren();
+ for(const [nombre,detalle] of demostraciones[document.getElementById('heading').textContent]??[]){
+  const fila=document.createElement('li');
+  const titulo=document.createElement('strong');titulo.textContent=nombre;
+  const texto=document.createElement('p');texto.textContent=detalle;
+  fila.append(titulo,texto);contenedor.append(fila);
+ }
+}
+</script>

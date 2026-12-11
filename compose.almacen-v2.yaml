@@ -26,6 +26,7 @@ services:
       - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/011_capacidad_integraciones.sql:/docker-entrypoint-initdb.d/18-capacidad-integraciones.sql:ro
       - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/012_demanda_historica.sql:/docker-entrypoint-initdb.d/19-demanda-historica.sql:ro
       - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/013_deficit_capacidad.sql:/docker-entrypoint-initdb.d/20-deficit-capacidad.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/018_alertas_urgencias.sql:/docker-entrypoint-initdb.d/21-alertas-urgencias.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "almacen_admin", "-d", "hsp_almacen"]
       interval: 3s

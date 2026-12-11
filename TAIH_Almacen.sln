@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TAIH_Almacen.Api.Infraestru
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TAIH_Almacen.Api.Test", "TAIH_Almacen.Api.Test\TAIH_Almacen.Api.Test.csproj", "{FB575487-2485-4A55-B9F4-6601503614FA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TAIH_Almacen.Web", "TAIH_Almacen.Web\TAIH_Almacen.Web.csproj", "{4A836062-6F69-4103-8F93-9531CF6F4E32}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{FB575487-2485-4A55-B9F4-6601503614FA}.Release|x64.Build.0 = Release|Any CPU
 		{FB575487-2485-4A55-B9F4-6601503614FA}.Release|x86.ActiveCfg = Release|Any CPU
 		{FB575487-2485-4A55-B9F4-6601503614FA}.Release|x86.Build.0 = Release|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Debug|x64.Build.0 = Debug|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Debug|x86.Build.0 = Debug|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Release|x64.ActiveCfg = Release|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Release|x64.Build.0 = Release|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Release|x86.ActiveCfg = Release|Any CPU
+		{4A836062-6F69-4103-8F93-9531CF6F4E32}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

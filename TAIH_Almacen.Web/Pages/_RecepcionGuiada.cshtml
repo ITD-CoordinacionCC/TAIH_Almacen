@@ -1,0 +1,213 @@
+<details id="recepcion-guiada" open>
+<summary>Recibir mercancía y validar partidas</summary>
+<nav aria-label="Etapas de recepción" id="rg-etapas">
+<span>1 · Registrar mercancía</span><span>2 · Validar cantidades</span><span>3 · Confirmar entrada</span>
+</nav>
+<p id="rg-paso" role="status">Paso 1 de 3 · Registrar mercancía</p>
+<p id="rg-modo" role="status">Demostración · Datos de ejemplo en esta pantalla</p>
+<label><input id="rg-demo" type="checkbox" checked> Demostración de recepción</label>
+<p>La demostración conserva sus datos en esta pantalla. Para registrar en la API, utiliza los UUID del catálogo y el acceso de Almacén.</p>
+<button type="button" id="rg-ejemplo">Preparar recepción de ejemplo</button>
+<form id="rg-registro">
+<label>Folio<input id="rg-folio" required maxlength="20"></label>
+<label>Proveedor · UUID<input id="rg-proveedor" required pattern="[0-9a-fA-F-]{36}"></label>
+<label>Documento de entrega<input id="rg-documento" required maxlength="60"></label>
+<label>Orden de compra opcional<input id="rg-orden" maxlength="60"></label>
+<div id="rg-lineas"></div>
+<button type="button" id="rg-agregar">Agregar insumo</button>
+<button type="submit" id="rg-guardar">Registrar y pasar a validación</button>
+</form>
+<form id="rg-validacion" hidden>
+<p id="rg-resumen"></p><div id="rg-revision"></div>
+<button type="submit" id="rg-validar">Guardar validación</button>
+</form>
+<p id="rg-mensaje" role="status" aria-live="polite"></p>
+<section id="rg-confirmacion" hidden>
+<h2>Confirmar entrada a inventario</h2>
+<p id="rg-totales"></p>
+<p>Confirma después de revisar las cantidades y los dictámenes técnicos requeridos.</p>
+<button type="button" id="rg-confirmar">Confirmar entrada</button>
+<button type="button" id="rg-comprobante" hidden>Consultar comprobante</button>
+<div id="rg-resultado"></div>
+</section>
+<button type="button" id="rg-nueva" hidden>Iniciar otra recepción</button>
+</details>
+<script>
+(()=>{
+ const obtener=id=>document.getElementById('rg-'+id);
+ let recepcion=null,partidas=[],modoDemo=true,operacion=null,resumen=[],confirmada=false;
+ let nombres=[];
+ function etapa(numero){
+  Array.from(obtener('etapas').children).forEach((p,i)=>p.setAttribute('aria-current',i===numero-1?'step':'false'));
+ }
+ obtener('demo').onchange=()=>{
+  obtener('modo').textContent=obtener('demo').checked
+   ? 'Demostración · Datos de ejemplo en esta pantalla'
+   : 'Conectado a la API · Registrar y confirmar guardan cambios en la base configurada';
+ };
+ function campo(parent,nombre,tipo='text',valor='',required=true){
+  const label=document.createElement('label');label.textContent=nombre;
+  const input=document.createElement('input');input.type=tipo;input.value=valor;input.required=required;
+  if(tipo==='number'){input.min=0;input.step='.01';}
+  label.append(input);parent.append(label);return input;
+ }
+ function agregar(datos={}){
+  const box=document.createElement('fieldset');
+  const legend=document.createElement('legend');legend.textContent='Insumo recibido';box.append(legend);
+  const articulo=campo(box,'Artículo · UUID','text',datos.articuloId??'');
+  const nombre=campo(box,'Nombre para identificar la partida','text',datos.nombre??'');
+  const cantidad=campo(box,'Cantidad recibida','number',datos.recibida??'');
+  const ubicacion=campo(box,'Ubicación de destino · UUID','text',datos.ubicacionDestinoId??'');
+  const lote=campo(box,'Lote opcional','text',datos.lote??'',false);
+  const caducidad=campo(box,'Caducidad opcional','date',datos.caducidad??'',false);
+  const condicion=document.createElement('select');
+  for(const v of ['CORRECTA','DANADA','CADUCIDAD_CORTA','NO_CONFORME','DOCUMENTACION_INCOMPLETA'])condicion.add(new Option(v.replaceAll('_',' '),v));
+  const etiqueta=document.createElement('label');etiqueta.textContent='Condición';etiqueta.append(condicion);box.append(etiqueta);
+  const tecnica=campo(box,'Requiere aceptación técnica','checkbox','',false);
+  const quitar=document.createElement('button');quitar.type='button';quitar.textContent='Quitar insumo';
+  const fila={box,leer:()=>({nombre:nombre.value,articuloId:articulo.value.trim(),recibida:Number(cantidad.value),
+   ubicacionDestinoId:ubicacion.value.trim(),lote:lote.value||null,caducidad:caducidad.value||null,
+   condicion:condicion.value,requiereAceptacionTecnica:tecnica.checked})};
+  quitar.onclick=()=>{partidas=partidas.filter(p=>p!==fila);box.remove();};box.append(quitar);
+  obtener('lineas').append(box);partidas.push(fila);
+ }
+ async function enviar(ruta,datos){
+  const token=document.getElementById('token').value.trim();
+  if(!token)throw new Error('Entra en Acceso antes de registrar en la API.');
+  const r=await fetch(ruta,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(datos)});
+  const texto=await r.text();
+  if(!r.ok)throw new Error('La API devolvió '+r.status+'. '+texto);
+  return texto?JSON.parse(texto):null;
+ }
+ function reiniciar(){
+  etapa(1);nombres=[];
+  recepcion=null;operacion=null;resumen=[];confirmada=false;partidas=[];obtener('lineas').replaceChildren();obtener('revision').replaceChildren();
+  obtener('confirmacion').hidden=true;obtener('comprobante').hidden=true;
+  obtener('confirmar').disabled=false;obtener('resultado').replaceChildren();
+  obtener('registro').reset();obtener('registro').hidden=false;obtener('validacion').hidden=true;
+  obtener('nueva').hidden=true;obtener('demo').disabled=false;
+  obtener('demo').onchange();
+  obtener('paso').textContent='Paso 1 de 3 · Registrar mercancía';obtener('mensaje').textContent='';agregar();
+ }
+ obtener('agregar').onclick=()=>agregar();
+ obtener('nueva').onclick=reiniciar;
+ obtener('ejemplo').onclick=()=>{
+  reiniciar();obtener('demo').checked=true;
+  obtener('demo').onchange();
+  obtener('folio').value='DEMO-REC-001';obtener('documento').value='DEMO-FACT-001';
+  obtener('proveedor').value='47000000-0000-0000-0000-000000000001';
+  partidas=[];obtener('lineas').replaceChildren();
+  agregar({nombre:'Gasa estéril',articuloId:'47000000-0000-0000-0000-000000000002',recibida:100,
+   ubicacionDestinoId:'47000000-0000-0000-0000-000000000003',lote:'DEMO-001',
+   caducidad:new Date(Date.now()+365*86400000).toISOString().slice(0,10)});
+ };
+ obtener('registro').onsubmit=async event=>{
+  event.preventDefault();const boton=obtener('guardar');boton.disabled=true;
+  try{
+   if(!partidas.length)throw new Error('Agrega al menos un insumo.');
+   const lineas=partidas.map(p=>p.leer());
+   nombres=lineas.map(p=>p.nombre);
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   if(!uuid.test(obtener('proveedor').value)||lineas.some(p=>!uuid.test(p.articuloId)||!uuid.test(p.ubicacionDestinoId)))
+    throw new Error('Revisa los UUID de proveedor, artículos y ubicaciones.');
+   modoDemo=obtener('demo').checked;
+   if(!modoDemo&&!confirm('¿Registrar esta mercancía en la base conectada?'))return;
+   const datos={folio:obtener('folio').value,proveedorId:obtener('proveedor').value,documento:obtener('documento').value,
+    orden:obtener('orden').value||null,partidas:lineas.map(({nombre,...p})=>p)};
+   const resultado=modoDemo?{id:crypto.randomUUID(),partidas:lineas.map(()=>crypto.randomUUID())}:await enviar('/api/recepciones',datos);
+   recepcion=resultado.id;
+   if(!recepcion||resultado.partidas?.length!==lineas.length)throw new Error('Respuesta de recepción inesperada. Conserva el resultado antes de reintentar.');
+   obtener('registro').hidden=true;obtener('demo').disabled=true;
+   obtener('validacion').hidden=false;obtener('nueva').hidden=false;obtener('revision').replaceChildren();
+   obtener('resumen').textContent='Folio '+datos.folio+' · Recepción '+recepcion;
+   partidas=lineas.map((p,i)=>{
+    const box=document.createElement('fieldset');const legend=document.createElement('legend');
+    legend.textContent=p.nombre+' · Recibidas '+p.recibida;box.append(legend);
+    const aceptada=campo(box,'Aceptadas','number',p.recibida);
+    const rechazada=campo(box,'Rechazadas','number',0);const retenida=campo(box,'Retenidas','number',0);
+    const motivo=campo(box,'Motivo de rechazo o retención','text','',false);
+    const disposicion=campo(box,'Disposición de mercancía observada','text','',false);
+    const saldo=document.createElement('p');saldo.setAttribute('aria-live','polite');
+    const actualizar=()=>{
+     const distribuida=Number(aceptada.value)+Number(rechazada.value)+Number(retenida.value);
+     const diferencia=Math.round((p.recibida-distribuida)*100)/100;
+     saldo.textContent=diferencia===0?'Cantidad revisada completamente.'
+      :diferencia>0?'Faltan '+diferencia+' piezas por revisar.':'Distribuiste '+Math.abs(diferencia)+' piezas de más.';
+     motivo.required=disposicion.required=Number(rechazada.value)+Number(retenida.value)>0;
+    };
+    for(const campo of [aceptada,rechazada,retenida])campo.addEventListener('input',actualizar);
+    actualizar();box.append(saldo);
+    obtener('revision').append(box);
+    return {recibida:p.recibida,leer:()=>({detalleId:resultado.partidas[i],aceptada:Number(aceptada.value),
+     rechazada:Number(rechazada.value),retenida:Number(retenida.value),motivo:motivo.value||null,disposicion:disposicion.value||null})};
+   });
+   obtener('paso').textContent='Paso 2 de 3 · Validar mercancía';
+   etapa(2);
+   obtener('mensaje').textContent=modoDemo?'Demostración registrada. Prueba con 95 aceptadas y 5 rechazadas por daño.':'Registro guardado. Revisa cada partida.';
+  }catch(error){obtener('mensaje').textContent=error.message;}finally{boton.disabled=false;}
+ };
+ obtener('validacion').onsubmit=async event=>{
+  event.preventDefault();const boton=obtener('validar');boton.disabled=true;
+  try{
+   const valores=partidas.map(p=>p.leer());
+   for(let i=0;i<valores.length;i++){
+    const p=valores[i];
+    if(Math.abs(p.aceptada+p.rechazada+p.retenida-partidas[i].recibida)>.001)
+     throw new Error('La partida '+(i+1)+' debe distribuir toda la cantidad recibida entre aceptadas, rechazadas y retenidas.');
+    if((p.rechazada||p.retenida)&&(!p.motivo?.trim()||!p.disposicion?.trim()))
+     throw new Error('Indica motivo y disposición para las piezas rechazadas o retenidas.');
+   }
+   if(!modoDemo)await enviar('/api/recepciones/'+recepcion+'/validacion',{partidas:valores});
+   resumen=valores;operacion=crypto.randomUUID();
+   etapa(3);
+   obtener('paso').textContent='Paso 3 de 3 · Confirmar entrada'+(modoDemo?' · Demostración':'');
+   obtener('mensaje').textContent='Aceptadas '+valores.reduce((n,p)=>n+p.aceptada,0)+', rechazadas '+valores.reduce((n,p)=>n+p.rechazada,0)+', retenidas '+valores.reduce((n,p)=>n+p.retenida,0)+'. El siguiente paso es confirmar la entrada a inventario.';
+   obtener('validacion').hidden=true;
+   obtener('confirmacion').hidden=false;
+   obtener('totales').textContent='Se incorporarán '+valores.reduce((n,p)=>n+p.aceptada,0)+' piezas aceptadas. Revisa las partidas antes de confirmar.';
+   const tabla=document.createElement('table');
+   const cabecera=tabla.createTHead().insertRow();
+   for(const etiqueta of ['Insumo','Aceptadas','Rechazadas','Retenidas','Motivo']){
+    const th=document.createElement('th');th.scope='col';th.textContent=etiqueta;cabecera.append(th);
+   }
+   const cuerpo=tabla.createTBody();
+   valores.forEach((p,i)=>{
+    const fila=cuerpo.insertRow();
+    for(const dato of [nombres[i],p.aceptada,p.rechazada,p.retenida,p.motivo??'—'])fila.insertCell().textContent=String(dato);
+   });
+   obtener('resultado').replaceChildren(tabla);
+  }catch(error){obtener('mensaje').textContent=error.message;}finally{boton.disabled=false;}
+ };
+ obtener('confirmar').onclick=async()=>{
+  if(confirmada)return;
+  const boton=obtener('confirmar');boton.disabled=true;
+  try{
+   if(!modoDemo&&!confirm('¿Confirmar la entrada de las cantidades aceptadas a inventario?'))return;
+   if(!modoDemo)await enviar('/api/recepciones/'+recepcion+'/confirmacion',{operacionId:operacion});
+   confirmada=true;
+   obtener('paso').textContent='Recepción confirmada'+(modoDemo?' · Demostración':'');
+   obtener('mensaje').textContent=modoDemo
+    ? 'Entrada simulada confirmada. El comprobante muestra las cantidades de esta demostración.'
+    : 'Entrada confirmada. Puedes consultar el comprobante. La consulta a la réplica puede tardar en reflejar el cambio.';
+   obtener('comprobante').hidden=false;
+  }catch(error){
+   obtener('mensaje').textContent=error.message+' Puedes reintentar con el mismo identificador de operación.';
+  }finally{boton.disabled=confirmada;}
+ };
+ obtener('comprobante').onclick=async()=>{
+  const boton=obtener('comprobante');boton.disabled=true;
+  try{
+   let datos={demostracion:true,recepcionId:recepcion,folio:obtener('folio').value,operacionId:operacion,partidas:resumen};
+   if(!modoDemo){
+    const token=document.getElementById('token').value.trim();
+    const r=await fetch('/api/recepciones/'+recepcion+'/comprobante',{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok)throw new Error('El comprobante devolvió '+r.status+'. Si acabas de confirmar, espera unos segundos y consulta de nuevo.');
+    datos=await r.json();
+   }
+   const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';
+   pre.textContent=JSON.stringify(datos,null,2);obtener('resultado').replaceChildren(pre);
+  }catch(error){obtener('mensaje').textContent=error.message;}finally{boton.disabled=false;}
+ };
+ reiniciar();
+})();
+</script>
