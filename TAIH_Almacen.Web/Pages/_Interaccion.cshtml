@@ -15,10 +15,13 @@ function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.
 function titulo(s){return s.replace(/([a-záéíóú])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase())}
 const otros=[...new Set(catalog.map(o=>o.proceso))].filter(s=>!Object.values(grupos).flat().includes(s));
 if(otros.length)grupos['Otros procesos']=otros;
-let current,readers,revision=0;
+let current,readers=[],revision=0,operacionesPermitidas=new Set(),revisionMenu=0,tareaActual=null;
+const claveOperacion=o=>o.metodo+' '+o.ruta;
+const permitida=o=>operacionesPermitidas.has(claveOperacion(o));
+window.almacenPuede=(proceso,metodo)=>catalog.some(o=>o.proceso===proceso&&o.metodo===metodo&&permitida(o));
 function selectOptions(id,items){$(id).replaceChildren(...items.map(([value,name])=>new Option(name,value)))}
 function proceso(){
- const ops=catalog.filter(o=>o.proceso===$('process').value);
+ const ops=catalog.filter(o=>o.proceso===$('process').value&&permitida(o));
  selectOptions('operation',ops.map(o=>[catalog.indexOf(o),titulo(o.accion)]));operation();
 }
 function campo(parent,name,t,required,body){
@@ -48,6 +51,7 @@ function campo(parent,name,t,required,body){
 }
 function operation(){
  revision++;current=catalog[Number($('operation').value)];$('fields').replaceChildren();$('result').replaceChildren();$('status').textContent='';
+ if(!current||!permitida(current)){current=null;readers=[];return;}
  readers=current.campos.map(p=>[p,campo($('fields'),p.origen==='Body'?'Datos':p.nombre,p.tipo,p.obligatorio,p.origen==='Body')]);
  $('run').textContent=current.metodo==='GET'?'Consultar':titulo(current.accion);
  if(current.proceso==='Inventario'){
@@ -64,16 +68,18 @@ function mostrar(v){
  const cell=el('td');cell.append(mostrar(val));row.append(cell);table.append(row)}return table;
 }
 $('session').onclick=()=>$('login').showModal();
-if ($('local')) $('local').onclick=async()=>{
+async function accesoLocal(supervisor=false){
  try {
-  const response=await fetch('/desarrollo/acceso',{method:'POST'});
+  const response=await fetch('/desarrollo/acceso'+(supervisor?'?perfil=supervisor':''),{method:'POST'});
   if (!response.ok) throw new Error();
   $('token').value=(await response.json()).token;
-  $('session').textContent='Almacén de prueba';
+  $('session').textContent=supervisor?'Supervisor de prueba':'Almacén de prueba';
   $('status').textContent='Acceso local activo.';
   document.dispatchEvent(new Event('almacen:acceso'));
  } catch { $('status').textContent='No se pudo obtener el acceso local.'; }
-};
+}
+if ($('local')) $('local').onclick=()=>accesoLocal();
+if ($('local-supervisor')) $('local-supervisor').onclick=()=>accesoLocal(true);
 document.getElementById('login').addEventListener('close',()=>document.dispatchEvent(new Event('almacen:acceso')));
 $('practice').onchange=()=>{
  operation();
@@ -105,31 +111,61 @@ const tareas={
  'Préstamos de equipo':['Préstamos de equipo','Atiende los apoyos de Trabajo Social y controla cada pieza hasta su devolución.'],
  'Mantenimiento':['Mantenimiento','Consulta los reportes de falla de Piso y registra su resolución.']
 };
-for(const nombre of [...Object.keys(tareas),...Object.keys(grupos).filter(x=>!tareas[x])]){
+function construirMenu(preferida=tareaActual){
+ $('nav-tareas').replaceChildren();$('nav-otras').replaceChildren();
+ const anterior=preferida;tareaActual=null;
+ for(const id of ['inventario-panel','recepcion-panel','solicitudes-panel','prestamos-panel','mantenimiento-panel'])$(id).hidden=true;
+ $('herramientas').hidden=true;$('fields').replaceChildren();$('result').replaceChildren();current=null;readers=[];revision++;
+ for(const nombre of [...Object.keys(tareas),...Object.keys(grupos).filter(x=>!tareas[x])]){
  const lista=grupos[nombre];
- const disponibles=lista.filter(p=>catalog.some(o=>o.proceso===p));if(!disponibles.length)continue;
+ const disponibles=lista.filter(p=>catalog.some(o=>o.proceso===p&&permitida(o)));if(!disponibles.length)continue;
  const btn=el('button',tareas[nombre]?.[0]??nombre);btn.type='button';
  $(tareas[nombre]?'nav-tareas':'nav-otras').append(btn);btn.onclick=()=>{
+ tareaActual=nombre;
  for(const b of $('nav').querySelectorAll('button'))b.setAttribute('aria-current',String(b===btn));
  $('heading').textContent=tareas[nombre]?.[0]??nombre;
  $('tarea-descripcion').textContent=tareas[nombre]?.[1]??'Consulta las herramientas disponibles para este proceso.';
- $('inventario-panel').hidden=nombre!=='Inventario';$('recepcion-panel').hidden=nombre!=='Recepción';
- $('solicitudes-panel').hidden=nombre!=='Solicitudes y surtimiento';
- $('prestamos-panel').hidden=nombre!=='Préstamos de equipo';
- $('mantenimiento-panel').hidden=nombre!=='Mantenimiento';
- $('tarea-ayuda').hidden=['Inventario','Recepción','Solicitudes y surtimiento','Préstamos de equipo','Mantenimiento'].includes(nombre);
+ $('inventario-panel').hidden=nombre!=='Inventario'||!window.almacenPuede('Inventario','GET');$('recepcion-panel').hidden=nombre!=='Recepción'||!window.almacenPuede('Recepciones','POST');
+ $('solicitudes-panel').hidden=nombre!=='Solicitudes y surtimiento'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/solicitudes-insumos'&&permitida(o));
+ $('prestamos-panel').hidden=nombre!=='Préstamos de equipo'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/solicitudes-equipo'&&permitida(o));
+ $('mantenimiento-panel').hidden=nombre!=='Mantenimiento'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/reportes-mantenimiento'&&permitida(o));
+ $('tarea-ayuda').hidden=true;
  $('tarea-ayuda').textContent='Abre las operaciones de esta sección y selecciona la acción que necesitas. Conserva el folio para continuar con el siguiente paso.';
  $('herramientas').open=false;
+ $('herramientas').hidden=false;
  selectOptions('process',disponibles.map(p=>[p,titulo(p)]));proceso();
- if(nombre==='Mantenimiento')document.dispatchEvent(new Event('almacen:mantenimiento'));
- if(nombre==='Inventario')document.dispatchEvent(new Event('almacen:inventario'));
- if(nombre==='Solicitudes y surtimiento')document.dispatchEvent(new Event('almacen:solicitudes'));
- if(nombre==='Préstamos de equipo')document.dispatchEvent(new Event('almacen:prestamos'));
+ if(!$('mantenimiento-panel').hidden)document.dispatchEvent(new Event('almacen:mantenimiento'));
+ if(!$('inventario-panel').hidden)document.dispatchEvent(new Event('almacen:inventario'));
+ if(!$('solicitudes-panel').hidden)document.dispatchEvent(new Event('almacen:solicitudes'));
+ if(!$('prestamos-panel').hidden)document.dispatchEvent(new Event('almacen:prestamos'));
  };
+ btn.dataset.tarea=nombre;
+ }
+ $('nav').querySelector('details').hidden=!$('nav-otras').children.length;
+ const botones=Array.from($('nav').querySelectorAll('button'));
+ const elegido=botones.find(b=>b.dataset.tarea===anterior)??botones[0];
+ if(elegido)elegido.click();
+ else{
+  $('heading').textContent='Bienvenido a Almacén';$('tarea-descripcion').textContent='';
+  $('tarea-ayuda').hidden=false;$('tarea-ayuda').textContent=$('token').value.trim()?'Tu cuenta no tiene operaciones habilitadas en Almacén.':'Entra con tu cuenta para ver las opciones disponibles.';
+ }
 }
-$('nav-tareas').firstElementChild?.click();
+async function actualizarMenu(){
+ const version=++revisionMenu;
+ const anterior=tareaActual;
+ operacionesPermitidas=new Set();construirMenu();
+ const token=$('token').value.trim();if(!token)return;
+ try{
+  const r=await fetch('/api/navegacion',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw new Error(r.status===401?'Tu sesión venció. Vuelve a entrar en Acceso.':'No se pudieron consultar tus permisos.');
+  const datos=await r.json();if(version!==revisionMenu)return;
+  operacionesPermitidas=new Set(datos.map(claveOperacion));construirMenu(anterior);
+ }catch(error){if(version===revisionMenu){$('tarea-ayuda').hidden=false;$('tarea-ayuda').textContent=error.message;}}
+}
+document.addEventListener('almacen:acceso',actualizarMenu);
+actualizarMenu();
 $('form').onsubmit=async event=>{
- event.preventDefault();const inicio=revision;const {metodo}=current;
+ event.preventDefault();if(!current||!permitida(current))return;const inicio=revision;const {metodo}=current;
  let ruta=current.ruta,body;const query=new URLSearchParams();
  for(const [p,read] of readers){const v=read();if(v===undefined)continue;
  if(p.origen==='Path')ruta=ruta.replace(new RegExp('\\{'+p.nombre+'(?::[^}]+)?\\}','i'),encodeURIComponent(v));

@@ -70,16 +70,17 @@
    if(p.clavePresentacion)articulo.append(nodo('small',p.empaquesSolicitados+' × '+p.clavePresentacion+' ('+p.unidadesPorEmpaque+' unidades por empaque)'));
    tr.append(articulo);const pedida=nodo('td',numero.format(p.solicitada));pedida.className='numero';tr.append(pedida);
    const autorizada=document.createElement('td');autorizada.className='numero';
-   if(s.estado==='SOLICITADA'){
+   if(s.estado==='SOLICITADA'&&window.almacenPuede?.('EvaluacionesSolicitudes','PATCH')){
     const input=document.createElement('input');input.type='number';input.min=0;input.max=p.solicitada;input.step='0.01';input.value=p.solicitada;input.required=true;input.dataset.clave=p.clave;input.setAttribute('aria-label','Cantidad autorizada de '+(p.nombre??p.clave));autorizada.append(input);
    }else autorizada.textContent=numero.format(p.aprobada??0);
    tr.append(autorizada);
    for(const v of [p.despachada,p.entregada,s.estado==='SOLICITADA'?null:p.pendiente]){const td=nodo('td',v==null?'Por autorizar':numero.format(v));td.className='numero';tr.append(td);}
    get('partidas').append(tr);
   }
-  get('autorizar').hidden=s.estado!=='SOLICITADA';
-  get('reservar-zona').hidden=!['AUTORIZADA','EN_SURTIDO','SURTIDA_PARCIAL'].includes(s.estado)||!s.partidas.some(p=>p.pendiente>0);
-  get('despacho').hidden=get('reservar-zona').hidden;
+  get('autorizar').hidden=s.estado!=='SOLICITADA'||!window.almacenPuede?.('EvaluacionesSolicitudes','PATCH');
+  const pendiente=['AUTORIZADA','EN_SURTIDO','SURTIDA_PARCIAL'].includes(s.estado)&&s.partidas.some(p=>p.pendiente>0);
+  get('reservar-zona').hidden=!pendiente||!window.almacenPuede?.('ReservasSolicitudes','POST');
+  get('despacho').hidden=!pendiente||!window.almacenPuede?.('SalidasSolicitudes','POST');
   get('salida').hidden=true;
   get('entregas').replaceChildren();get('comprobantes').hidden=!s.comprobantes.length;
   for(const c of s.comprobantes)get('entregas').append(nodo('li',c.folio+' · Despacho: '+fecha(c.despachadoEn)+(c.recibidoEn?' · Recepción: '+fecha(c.recibidoEn):' · Acuse pendiente')));

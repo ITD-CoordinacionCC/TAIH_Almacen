@@ -1,6 +1,6 @@
 ﻿<section id="mantenimiento-panel" hidden>
  <div class="iv-botones"><button id="mt-listar" type="button">Actualizar reportes abiertos</button></div>
- <p id="mt-estado" role="status"></p>
+ <p id="mt-estado" class="aviso" role="status" tabindex="-1" hidden></p>
  <div id="mt-lista"></div>
  <div class="iv-botones">
   <button id="mt-anterior" type="button" disabled>Anterior</button>
@@ -28,10 +28,11 @@
   const headers={Authorization:'Bearer '+token};
   if(datos)headers['Content-Type']='application/json';
   const respuesta=await fetch('/api/reportes-mantenimiento'+ruta,{
-   headers,method:datos?'PATCH':'GET',body:datos?JSON.stringify(datos):undefined
+   headers,method:datos?'PATCH':'GET',body:datos?JSON.stringify(datos):undefined,
+   signal:AbortSignal.timeout(15000)
   });
   if(respuesta.ok)return respuesta.json();
-  const mensajes={401:'Tu sesión venció. Renueva el acceso.',403:'Tu cuenta carece del permiso para esta operación.',404:'El reporte ya no está disponible.',409:'El reporte ya tiene una resolución. Actualiza la bandeja.'};
+  const mensajes={401:'Tu sesión venció. Renueva el acceso.',403:'Necesitas acceso de Supervisor de Almacén para consultar y resolver reportes.'+(document.getElementById('local-supervisor')?' Usa «Entrar como Supervisor de prueba».':''),404:'El reporte ya no está disponible.',409:'El reporte ya tiene una resolución. Actualiza la bandeja.'};
   const error=await respuesta.json().catch(()=>null);
   throw new Error(error?.mensaje??mensajes[respuesta.status]??'No se pudo completar la operación ('+respuesta.status+').');
  }
@@ -47,10 +48,12 @@
  async function cargar(pagina=0, mensaje=''){
   if(ocupado)return;
   ocupado=true;
+  get('listar').disabled=true;
   formulario.hidden=true;
   lista.replaceChildren();
   get('anterior').disabled=get('siguiente').disabled=true;
   estado.textContent='Consultando reportes…';
+  estado.hidden=false;
   try{
    const reportes=await api('?desplazamiento='+pagina);
    desplazamiento=pagina;
@@ -74,8 +77,11 @@
    estado.textContent=[mensaje,reportes.length?reportes.length+' reportes abiertos en esta página.':'Sin reportes abiertos en esta página.'].filter(Boolean).join(' ');
    get('anterior').disabled=pagina===0;
    get('siguiente').disabled=reportes.length<50;
-  }catch(error){estado.textContent=[mensaje,error.message].filter(Boolean).join(' ');}
-  finally{ocupado=false;}
+  }catch(error){
+   estado.textContent=[mensaje,error.name==='TimeoutError'?'La consulta tardó demasiado. Intenta actualizar de nuevo.':error.message].filter(Boolean).join(' ');
+   estado.focus();
+  }
+  finally{ocupado=false;get('listar').disabled=false;}
  }
  formulario.onsubmit=async evento=>{
   evento.preventDefault();
@@ -98,5 +104,6 @@
  get('anterior').onclick=()=>cargar(Math.max(0,desplazamiento-50));
  get('siguiente').onclick=()=>cargar(desplazamiento+50);
  document.addEventListener('almacen:mantenimiento',()=>cargar());
+ document.addEventListener('almacen:acceso',()=>{formulario.hidden=true;seleccionado=null;if(!document.getElementById('mantenimiento-panel').hidden)cargar();});
 })();
 </script>
