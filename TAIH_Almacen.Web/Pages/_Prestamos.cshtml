@@ -1,0 +1,148 @@
+<section id="prestamos-panel" hidden>
+<form id="pe-filtros" class="iv-filtros"><label>Buscar préstamo<input id="pe-busqueda" type="search" maxlength="100" placeholder="Folio de Almacén, referencia TS o área"></label><label>Estado<select id="pe-filtro"><option value="PENDIENTES">Préstamos en seguimiento</option><option value="SOLICITADO">Por autorizar</option><option value="AUTORIZADO">Autorizados</option><option value="EN_PRESTAMO">Con piezas por devolver</option><option value="VENCIDOS">Devoluciones vencidas</option><option value="DEVUELTO">Devueltos</option><option value="RECHAZADO">Rechazados</option><option value="CANCELADO">Cancelados</option><option value="TODAS">Todos</option></select></label><div class="iv-botones"><button id="pe-actualizar" type="submit">Actualizar préstamos</button></div></form>
+<p id="pe-mensaje" class="aviso" role="status" aria-live="polite">Entra al almacén para consultar los préstamos.</p>
+<div id="pe-listado" hidden><div class="iv-tabla"><table><caption class="nota" style="text-align:left;padding:12px">Primero se muestran las devoluciones vencidas; después, la fecha requerida más próxima.</caption><thead><tr><th scope="col">Préstamo / referencia</th><th scope="col">Área</th><th scope="col">Estado</th><th scope="col">Fecha requerida</th><th scope="col" class="numero">Por entregar</th><th scope="col" class="numero">Por devolver</th><th scope="col">Acción</th></tr></thead><tbody id="pe-filas"></tbody></table></div><div class="iv-paginacion"><span id="pe-pagina"></span><div><button id="pe-anterior" type="button" class="secundario">Anterior</button><button id="pe-siguiente" type="button" class="secundario">Siguiente</button></div></div></div>
+<section id="pe-detalle" class="bs-detalle" hidden aria-labelledby="pe-folio"><div class="bs-cabecera"><div><p class="nota">Préstamo de Trabajo Social</p><h2 id="pe-folio"></h2></div><div class="iv-botones"><button id="pe-refrescar" type="button" class="secundario">Actualizar detalle</button><button id="pe-cerrar" type="button" class="secundario">Cerrar</button></div></div><p id="pe-resumen"></p><p id="pe-receptor" class="nota"></p><p id="pe-decision" class="aviso" hidden></p><p id="pe-accion-mensaje" class="aviso" role="status" aria-live="polite"></p>
+<form id="pe-evaluacion"><h3>Equipo solicitado</h3><div class="iv-tabla"><table><thead><tr><th scope="col">Equipo</th><th scope="col" class="numero">Solicitado</th><th scope="col" class="numero">Autorizado</th><th scope="col" class="numero">Entregado</th><th scope="col" class="numero">Devuelto</th></tr></thead><tbody id="pe-partidas"></tbody></table></div><div id="pe-evaluar" hidden><label>Motivo de la decisión<textarea id="pe-motivo" rows="2" maxlength="500" required placeholder="Describe la autorización o el motivo del rechazo"></textarea></label><p class="nota">Autoriza la cantidad total aprobada por equipo. La autorización reserva piezas disponibles; puede ser parcial y ampliarse después.</p><div class="iv-botones"><button id="pe-aprobar" type="submit" value="APROBAR">Autorizar y reservar</button><button id="pe-rechazar" type="submit" value="RECHAZAR" class="secundario" formnovalidate>Rechazar solicitud</button></div></div></form>
+<form id="pe-entrega" hidden><h3>Registrar entrega</h3><p class="nota">Selecciona las piezas que se entregan físicamente. Puedes entregar solo una parte de lo reservado.</p><div id="pe-reservas" class="pe-piezas"></div><div class="iv-extra"><label>Nombre de quien recibe<input id="pe-recibe-nombre" required maxlength="200" autocomplete="off"></label><label>Relación con el paciente<input id="pe-recibe-relacion" required maxlength="50" placeholder="Paciente, hija, hermano…"></label><label>Devolución prevista<input id="pe-fecha-devolucion" type="datetime-local" required></label></div><div class="iv-botones"><button type="submit">Confirmar entrega</button></div></form>
+<form id="pe-devolucion" hidden><h3>Recibir devolución</h3><p class="aviso">Después de devolver una pieza queda bloqueada para revisión. No vuelve a estar disponible automáticamente, aunque su condición se registre como buena.</p><div id="pe-por-devolver"></div><label>Ubicación de retorno<select id="pe-ubicacion" required><option value="">Seleccionar ubicación</option></select></label><p id="pe-ubicacion-estado" class="nota" role="status"></p><div class="iv-botones"><button type="submit">Confirmar devolución</button></div></form>
+<section id="pe-historial" hidden><h3>Piezas entregadas y devoluciones</h3><div class="iv-tabla"><table><thead><tr><th scope="col">Número de inventario</th><th scope="col">Receptor</th><th scope="col">Entrega</th><th scope="col">Devolución prevista</th><th scope="col">Retorno</th></tr></thead><tbody id="pe-historial-filas"></tbody></table></div></section>
+<details id="pe-cancelar-zona" hidden><summary>Cancelar antes de la primera entrega</summary><form id="pe-cancelacion"><p>La cancelación libera las piezas reservadas y conserva el historial de la solicitud.</p><label>Motivo de cancelación<textarea id="pe-cancelar-motivo" required maxlength="500" rows="2"></textarea></label><button type="submit" class="secundario">Cancelar solicitud</button></form></details>
+<p class="nota">Trabajo Social genera la solicitud y consulta el apoyo. Almacén controla la autorización, la entrega y la devolución. La revisión técnica y los reportes de falla se atienden por separado.</p>
+</section></section>
+<script>
+(()=>{
+ const get=id=>document.getElementById('pe-'+id),panel=document.getElementById('prestamos-panel');
+ const estados={SOLICITADO:'Por autorizar',AUTORIZADO:'Autorizado',ENTREGADO:'En préstamo',ENTREGADO_PARCIAL:'Entrega parcial',DEVUELTO_PARCIAL:'Devolución parcial',DEVUELTO:'Devuelto',RECHAZADO:'Rechazado',CANCELADO:'Cancelado'};
+ let pagina=1,hayMas=false,solicitud=null,capacidades={},ocupado=false,revision=0,listaAbort,detalleAbort,bloqueado=false;
+ const operaciones=new Map();
+ function nodo(tag,texto){const n=document.createElement(tag);if(texto!==undefined)n.textContent=texto;return n;}
+ function token(){return document.getElementById('token').value.trim();}
+ function fecha(v){return v?new Date(v).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'}):'Sin registrar';}
+ function nombre(clave){return solicitud?.partidas.find(x=>x.claveEquipo===clave)?.nombre??clave;}
+ async function api(ruta,opciones={}){
+  if(!token())throw new Error('Entra al almacén con el botón de la parte superior.');
+  let r;try{r=await fetch('/api/solicitudes-equipo'+ruta,{...opciones,headers:{Authorization:'Bearer '+token(),...(opciones.body?{'Content-Type':'application/json'}:{})}});}
+  catch(e){if(e.name==='AbortError')throw e;throw new Error('No se pudo confirmar la operación. Reintenta con los mismos datos o actualiza el detalle.');}
+  const texto=await r.text();let datos;try{datos=texto?JSON.parse(texto):null;}catch{datos=null;}
+  if(!r.ok)throw new Error(r.status===401?'La sesión no está disponible o venció. Vuelve a entrar en Acceso.':r.status===403?'Tu usuario no tiene permiso para esta acción.':r.status===404?'El préstamo no está disponible para tu usuario.':datos?.mensaje??'No se pudo completar la operación. Actualiza el detalle e intenta nuevamente.');
+  return datos;
+ }
+ function controles(){
+  get('detalle').setAttribute('aria-busy',String(ocupado));
+  get('detalle').querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=ocupado||bloqueado);
+  get('refrescar').disabled=ocupado;get('cerrar').disabled=ocupado;
+  if(!ocupado&&!bloqueado)for(const fila of get('por-devolver').children){
+   const marcada=fila.querySelector('input[type=checkbox]').checked;
+   fila.querySelectorAll('select,textarea').forEach(x=>{x.disabled=!marcada;x.required=marcada;});
+  }
+ }
+ async function cargar(){
+  listaAbort?.abort();listaAbort=new AbortController();const activa=listaAbort,version=revision;
+  get('listado').hidden=true;get('actualizar').disabled=false;
+  if(!token()){get('mensaje').textContent='Entra al almacén para consultar los préstamos.';return;}
+  get('actualizar').disabled=true;get('mensaje').textContent='Consultando préstamos…';
+  try{
+   const permisos=await api('/capacidades',{signal:activa.signal});if(activa!==listaAbort||version!==revision)return;capacidades=permisos;
+   if(!capacidades.consultar)throw new Error('Tu usuario no tiene permiso para consultar los préstamos.');
+   const q=new URLSearchParams({estado:get('filtro').value,q:get('busqueda').value.trim(),pagina,tamano:20});
+   const datos=await api('?'+q,{signal:activa.signal});if(activa!==listaAbort||version!==revision)return;
+   hayMas=datos.hayMas;get('filas').replaceChildren();
+   for(const s of datos.solicitudes){
+    const tr=document.createElement('tr'),folio=document.createElement('td');folio.append(nodo('strong',s.folioReferencia),nodo('small',s.folioSolicitud));
+    tr.append(folio,nodo('td',s.area));const estado=nodo('td',estados[s.estado]??s.estado);if(s.vencido)estado.append(nodo('small','Devolución vencida'));tr.append(estado,nodo('td',fecha(s.fechaRequerida)));
+    for(const n of [s.pendienteEntrega,s.pendienteDevolucion]){const td=nodo('td',['RECHAZADO','CANCELADO'].includes(s.estado)?'—':n);td.className='numero';tr.append(td);}
+    const td=document.createElement('td'),b=nodo('button','Ver préstamo');b.type='button';b.className='secundario';b.setAttribute('aria-label','Ver préstamo '+s.folioReferencia);b.onclick=()=>abrir(s.folioSolicitud);td.append(b);tr.append(td);get('filas').append(tr);
+   }
+   get('pagina').textContent='Página '+pagina+' · '+datos.solicitudes.length+' préstamos';
+   get('anterior').disabled=pagina===1;get('siguiente').disabled=!hayMas;get('listado').hidden=!datos.solicitudes.length&&pagina===1;
+   get('mensaje').textContent=datos.solicitudes.length?'Selecciona un préstamo para revisar el apoyo y continuar.':'No hay préstamos con estos filtros. Prueba con Todos o cambia la búsqueda.';
+  }catch(e){if(e.name!=='AbortError'&&activa===listaAbort)get('mensaje').textContent=e.message;}
+  finally{if(activa===listaAbort)get('actualizar').disabled=false;}
+ }
+ function dibujar(s){
+  solicitud=s;bloqueado=false;get('detalle').hidden=false;get('folio').textContent=s.folioReferencia;
+  get('resumen').textContent=(estados[s.estado]??s.estado)+' · Folio de Almacén: '+s.folioSolicitud+' · Requerido: '+fecha(s.fechaRequerida);
+  get('receptor').textContent=s.receptorPrevisto?'Receptor previsto: '+s.receptorPrevisto.nombre+' · '+s.receptorPrevisto.relacion:'El receptor real se confirma durante la entrega.';
+  get('decision').hidden=!s.motivo;get('decision').textContent=s.motivo??'';
+  const evaluar=capacidades.autorizar&&['SOLICITADO','AUTORIZADO','ENTREGADO_PARCIAL','DEVUELTO_PARCIAL'].includes(s.estado)&&s.partidas.some(p=>p.autorizada<p.solicitada);
+  get('partidas').replaceChildren();get('motivo').value='';get('motivo').required=evaluar;
+  for(const p of s.partidas){
+   const tr=document.createElement('tr'),equipo=document.createElement('td');equipo.append(nodo('strong',p.nombre??p.claveEquipo),nodo('small',p.claveEquipo));tr.append(equipo);
+   const solicitada=nodo('td',p.solicitada);solicitada.className='numero';tr.append(solicitada);const aprobada=document.createElement('td');aprobada.className='numero';
+   if(evaluar){const input=document.createElement('input');input.type='number';input.min=p.autorizada;input.max=p.solicitada;input.step=1;input.required=true;input.value=s.estado==='SOLICITADO'?p.solicitada:p.autorizada;input.dataset.clave=p.claveEquipo;input.setAttribute('aria-label','Cantidad autorizada de '+(p.nombre??p.claveEquipo));aprobada.append(input);}else aprobada.textContent=p.autorizada;
+   tr.append(aprobada);for(const n of [p.entregada,p.devuelta]){const td=nodo('td',n);td.className='numero';tr.append(td);}get('partidas').append(tr);
+  }
+  get('evaluar').hidden=!evaluar;get('rechazar').hidden=s.estado!=='SOLICITADO';get('aprobar').textContent=s.estado==='SOLICITADO'?'Autorizar y reservar':'Ampliar autorización';
+  get('reservas').replaceChildren();get('entrega').hidden=!capacidades.entregar||!s.reservas.length;
+  for(const p of s.reservas){const label=nodo('label'),check=document.createElement('input');check.type='checkbox';check.value=p.equipoId;label.append(check,document.createTextNode(p.numeroInventario+' · '+nombre(p.claveEquipo)));get('reservas').append(label);}
+  get('recibe-nombre').value=s.receptorPrevisto?.nombre??'';get('recibe-relacion').value=s.receptorPrevisto?.relacion??'';get('fecha-devolucion').value='';
+  const abiertas=s.equipos.filter(p=>!p.devueltoEn);get('devolucion').hidden=!capacidades.devolver||!abiertas.length;
+  get('por-devolver').replaceChildren();get('ubicacion').replaceChildren(new Option('Seleccionar ubicación',''));get('ubicacion-estado').textContent='';
+  for(const p of abiertas){
+   const fila=document.createElement('fieldset'),label=nodo('label'),check=document.createElement('input');check.type='checkbox';check.value=p.equipoId;label.append(check,document.createTextNode('Recibir '+p.numeroInventario+' · '+nombre(p.claveEquipo)));fila.append(label);
+   const lcond=nodo('label','Condición al recibir'),cond=document.createElement('select');for(const [v,t] of [['NO_VERIFICADA','Pendiente de verificar'],['BUENA','Buena'],['DANADA','Dañada']])cond.add(new Option(t,v));lcond.append(cond);
+   const lobs=nodo('label','Observaciones de la pieza'),obs=document.createElement('textarea');obs.rows=2;obs.maxLength=500;lobs.append(obs);fila.append(lcond,lobs);check.onchange=controles;get('por-devolver').append(fila);
+  }
+  get('historial-filas').replaceChildren();get('historial').hidden=!s.equipos.length;
+  for(const p of s.equipos){const tr=document.createElement('tr');tr.append(nodo('td',p.numeroInventario),nodo('td',p.receptorReal?p.receptorReal.nombre+' · '+p.receptorReal.relacion:'Sin dato disponible'),nodo('td',fecha(p.entregadoEn)),nodo('td',fecha(p.fechaPrevistaDevolucion)),nodo('td',p.devueltoEn?fecha(p.devueltoEn)+' · '+(p.condicionDevolucion??''):'Pendiente de devolución'));get('historial-filas').append(tr);}
+  get('cancelar-zona').hidden=!capacidades.cancelar||s.equipos.length>0||!['SOLICITADO','AUTORIZADO'].includes(s.estado);get('cancelar-motivo').value='';get('cancelar-zona').open=false;
+  controles();
+ }
+ async function ubicaciones(version){
+  if(get('devolucion').hidden)return;
+  get('ubicacion-estado').textContent='Cargando ubicaciones de retorno…';
+  try{
+   const filas=await api('/ubicaciones-devolucion');if(version!==revision)return;
+   get('ubicacion').replaceChildren(new Option('Seleccionar ubicación',''),...filas.map(u=>new Option(u.clave+(u.descripcion?' · '+u.descripcion:'')+' · '+u.condicion,u.id)));
+   get('ubicacion-estado').textContent=filas.length?'Elige una ubicación central. Al guardar se valida su capacidad y compatibilidad.':'No hay ubicaciones centrales activas. Solicita su configuración antes de recibir la devolución.';
+  }catch(e){if(version===revision)get('ubicacion-estado').textContent=e.message;}
+ }
+ async function abrir(folio){
+  if(ocupado)return;const version=++revision;detalleAbort?.abort();detalleAbort=new AbortController();get('detalle').hidden=true;get('mensaje').textContent='Abriendo préstamo…';
+  try{
+   const permisos=await api('/capacidades',{signal:detalleAbort.signal});const s=await api('/'+encodeURIComponent(folio),{signal:detalleAbort.signal});if(version!==revision)return;
+   capacidades=permisos;dibujar(s);get('accion-mensaje').textContent='Revisa los datos antes de registrar una operación.';get('mensaje').textContent='Préstamo abierto.';get('detalle').scrollIntoView({behavior:'smooth',block:'start'});await ubicaciones(version);
+  }catch(e){if(e.name!=='AbortError'&&version===revision)get('mensaje').textContent=e.message;}
+ }
+ async function operar(accion,datos,pregunta){
+  if(ocupado||bloqueado||!solicitud)return;
+  if(!confirm(pregunta))return;
+  const folio=solicitud.folioSolicitud,version=revision,clave=folio+'|'+accion+'|'+JSON.stringify(datos);
+  if(!operaciones.has(clave))operaciones.set(clave,crypto.randomUUID());
+  const cuerpo={operacionId:operaciones.get(clave),...datos};ocupado=true;controles();get('accion-mensaje').textContent='Guardando operación…';let guardada=false;
+  try{
+   await api('/'+encodeURIComponent(folio)+'/'+accion,{method:accion==='evaluacion'?'PATCH':'POST',body:JSON.stringify(cuerpo)});guardada=true;
+   const actual=await api('/'+encodeURIComponent(folio));if(version!==revision)return;dibujar(actual);
+   get('accion-mensaje').textContent=accion==='devoluciones'?'Devolución registrada. Las piezas recibidas quedan bloqueadas para revisión.':accion==='entregas'?'Entrega registrada con su receptor y fecha prevista de devolución.':accion==='cancelacion'?'Solicitud cancelada y reservas liberadas.':'Decisión guardada. Revisa las piezas reservadas antes de entregar.';
+   await ubicaciones(version);await cargar();
+  }catch(e){if(version===revision){bloqueado=guardada;get('accion-mensaje').textContent=guardada?'La operación quedó guardada, pero no se pudo actualizar el detalle. Pulsa Actualizar detalle antes de continuar.':e.message;}}
+  finally{ocupado=false;controles();}
+ }
+ get('evaluacion').onsubmit=e=>{
+  e.preventDefault();if(!solicitud)return;const decision=e.submitter?.value,motivo=get('motivo').value.trim();
+  if(!['APROBAR','RECHAZAR'].includes(decision))return;
+  if(!motivo){get('accion-mensaje').textContent='Escribe el motivo de la decisión.';get('motivo').focus();return;}
+  const partidas=decision==='RECHAZAR'?[]:[...get('partidas').querySelectorAll('input')].map(x=>({claveEquipo:x.dataset.clave,cantidad:Number(x.value)}));
+  operar('evaluacion',{decision,motivo,partidas},(decision==='APROBAR'?'¿Autorizar y reservar las cantidades indicadas?':'¿Rechazar esta solicitud de equipo?'));
+ };
+ get('entrega').onsubmit=e=>{
+  e.preventDefault();const equipos=[...get('reservas').querySelectorAll('input:checked')].map(x=>x.value);
+  if(!equipos.length){get('accion-mensaje').textContent='Selecciona al menos una pieza para entregar.';return;}
+  const prevista=new Date(get('fecha-devolucion').value);if(!Number.isFinite(prevista.getTime())||prevista<=new Date()){get('accion-mensaje').textContent='Indica una fecha futura para la devolución prevista.';return;}
+  operar('entregas',{equipos,receptorReal:{nombre:get('recibe-nombre').value.trim(),relacion:get('recibe-relacion').value.trim()},fechaPrevistaDevolucion:prevista.toISOString()},'¿Confirmar la entrega física de las piezas seleccionadas?');
+ };
+ get('devolucion').onsubmit=e=>{
+  e.preventDefault();const equipos=[...get('por-devolver').children].filter(f=>f.querySelector('input').checked).map(f=>({equipoId:f.querySelector('input').value,ubicacionId:get('ubicacion').value,condicion:f.querySelector('select').value,observacion:f.querySelector('textarea').value.trim()}));
+  if(!equipos.length){get('accion-mensaje').textContent='Selecciona al menos una pieza para recibir.';return;}
+  if(equipos.some(p=>!p.observacion)){get('accion-mensaje').textContent='Escribe las observaciones de cada pieza seleccionada.';return;}
+  operar('devoluciones',{equipos},'¿Confirmar la devolución? Las piezas quedarán bloqueadas para revisión.');
+ };
+ get('cancelacion').onsubmit=e=>{e.preventDefault();operar('cancelacion',{motivo:get('cancelar-motivo').value.trim()},'¿Cancelar la solicitud y liberar sus reservas?');};
+ get('filtros').onsubmit=e=>{e.preventDefault();pagina=1;cargar();};
+ get('anterior').onclick=()=>{if(pagina>1){pagina--;cargar();}};get('siguiente').onclick=()=>{if(hayMas){pagina++;cargar();}};
+ get('refrescar').onclick=()=>{if(solicitud)abrir(solicitud.folioSolicitud);};get('cerrar').onclick=()=>{revision++;detalleAbort?.abort();get('detalle').hidden=true;solicitud=null;};
+ document.addEventListener('almacen:prestamos',()=>cargar());
+ document.addEventListener('almacen:acceso',()=>{revision++;listaAbort?.abort();detalleAbort?.abort();capacidades={};solicitud=null;get('detalle').hidden=true;get('listado').hidden=true;if(!panel.hidden)cargar();});
+})();
+</script>

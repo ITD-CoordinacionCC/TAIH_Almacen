@@ -11,6 +11,33 @@ namespace TAIH_Almacen.Api.Controllers;
 [Route("api/solicitudes-equipo")]
 public sealed class SolicitudesEquipoController(ISender mediador) : ControllerBase
 {
+    [HttpGet]
+    [Authorize(Policy="ConsultarEquipo")]
+    public Task<IActionResult> Listar([FromQuery] string estado="PENDIENTES",[FromQuery] string? q=null,
+        [FromQuery] int pagina=1,[FromQuery] int tamano=20,CancellationToken ct=default)=>Ejecutar(async()=>
+    {
+        if(estado is not ("PENDIENTES" or "TODAS" or "SOLICITADO" or "AUTORIZADO" or "ENTREGADO"
+            or "ENTREGADO_PARCIAL" or "DEVUELTO_PARCIAL" or "DEVUELTO" or "RECHAZADO" or "CANCELADO" or "EN_PRESTAMO" or "VENCIDOS")
+            || q?.Length>100 || pagina is <1 or >100000 || tamano is <1 or >100)
+            return BadRequest(new {mensaje="Indica filtros y paginacion validos."});
+        return Ok(await mediador.Send(new ListarPrestamos(estado,q?.Trim(),pagina,tamano,Ambito()),ct));
+    });
+
+    [HttpGet("capacidades")]
+    public IActionResult Capacidades()=>Ok(new
+    {
+        consultar=User.HasClaim("permiso","almacen.equipos.seguimiento")||User.HasClaim("permiso","almacen.equipos.seguimiento.global"),
+        autorizar=User.HasClaim("permiso","almacen.equipos.autorizar"),
+        entregar=User.HasClaim("permiso","almacen.equipos.entregar"),
+        devolver=User.HasClaim("permiso","almacen.equipos.devolver"),
+        cancelar=User.HasClaim("permiso","almacen.equipos.cancelar")
+    });
+
+    [HttpGet("ubicaciones-devolucion")]
+    [Authorize(Policy="DevolverEquipo")]
+    public Task<IActionResult> Ubicaciones(CancellationToken ct)=>Ejecutar(async()=>
+        Ok(await mediador.Send(new ConsultarUbicacionesRetorno(),ct)));
+
     [HttpPost]
     [Authorize(Policy="SolicitarEquipo")]
     public Task<IActionResult> Crear(SolicitudEquipo datos, CancellationToken ct) => Ejecutar(async () =>

@@ -11,11 +11,13 @@ public sealed class LecturaSeguimientoSolicitud(NpgsqlDataSource replica) : ILec
     {
         await using var comando = replica.CreateCommand("""
             SELECT jsonb_build_object(
+                'solicitudId',s.id,'area',coalesce(ar.nombre,s.modulo_origen),'moduloOrigen',s.modulo_origen,
+                'prioridad',s.prioridad,'solicitadoEn',s.solicitado_en,
                 'folio', s.folio, 'estado', s.estado,
                 'requeridaPara', s.requerida_para, 'observacion', s.motivo_rechazo,
                 'partidas', COALESCE((
                     SELECT jsonb_agg(jsonb_build_object(
-                        'clave', a.clave, 'solicitada', d.cantidad_solicitada,
+                        'clave', a.clave, 'nombre',a.nombre,'unidadBase',a.unidad_medida,'solicitada', d.cantidad_solicitada,
                         'clavePresentacion', d.clave_presentacion_solicitada,
                         'empaquesSolicitados', d.empaques_solicitados,
                         'unidadesPorEmpaque', d.unidades_por_empaque_solicitado,
@@ -58,6 +60,7 @@ public sealed class LecturaSeguimientoSolicitud(NpgsqlDataSource replica) : ILec
                 ), '[]'::jsonb)
             )::text
             FROM almacen.requisicion_interna s
+            LEFT JOIN almacen.area_ref ar ON ar.area_id=s.area_solicitante_id
             WHERE s.folio = @folio AND (@area IS NULL OR s.area_solicitante_id = @area)
             """);
         comando.Parameters.AddWithValue("folio", consulta.Folio);

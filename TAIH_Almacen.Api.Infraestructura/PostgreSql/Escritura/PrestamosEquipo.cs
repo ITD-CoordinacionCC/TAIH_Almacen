@@ -227,34 +227,36 @@ public sealed class PrestamosEquipo(NpgsqlDataSource principal) : IPrestamosEqui
 
     private static async Task<SeguimientoEquipo?> Leer(NpgsqlConnection cn,NpgsqlTransaction tx,string folio,Guid? area,CancellationToken ct)
     {
-        Guid id,paciente;string referencia,estado;string? motivo;DateTimeOffset fecha;
-        await using(var q=Comando(cn,tx,"SELECT id,folio_referencia,paciente_uuid,estado,motivo,fecha_requerida FROM almacen.solicitud_equipo WHERE folio=@f AND (@area::uuid IS NULL OR area_id=@area)",("f",folio),("area",area)))
+        Guid id,paciente;string referencia,estado;string? motivo;DateTimeOffset fecha;ReceptorEquipo? receptor;
+        await using(var q=Comando(cn,tx,"SELECT id,folio_referencia,paciente_uuid,estado,motivo,fecha_requerida,datos_originales->'receptorPrevisto' FROM almacen.solicitud_equipo WHERE folio=@f AND (@area::uuid IS NULL OR area_id=@area)",("f",folio),("area",area)))
         {
             await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return null;
             id=r.GetGuid(0);referencia=r.GetString(1);paciente=r.GetGuid(2);estado=r.GetString(3);motivo=r.IsDBNull(4)?null:r.GetString(4);fecha=r.GetFieldValue<DateTimeOffset>(5);
+            receptor=r.IsDBNull(6)?null:JsonSerializer.Deserialize<ReceptorEquipo>(r.GetString(6),Json);
         }
         var partidas=new List<SeguimientoPartidaEquipo>();
         await using(var q=Comando(cn,tx,"""
-            SELECT a.clave,p.solicitada,p.autorizada,count(x.id)::integer,count(x.id) FILTER(WHERE x.devuelto_en IS NOT NULL)::integer
+            SELECT a.clave,p.solicitada,p.autorizada,count(x.id)::integer,count(x.id) FILTER(WHERE x.devuelto_en IS NOT NULL)::integer,a.nombre
             FROM almacen.solicitud_equipo_partida p JOIN almacen.articulo a ON a.id=p.articulo_id
             LEFT JOIN almacen.equipo_hospitalario e ON e.articulo_id=a.id
             LEFT JOIN almacen.asignacion_equipo x ON x.equipo_id=e.id AND x.solicitud_equipo_id=p.solicitud_id
-            WHERE p.solicitud_id=@s GROUP BY a.clave,p.solicitada,p.autorizada ORDER BY a.clave
+            WHERE p.solicitud_id=@s GROUP BY a.clave,a.nombre,p.solicitada,p.autorizada ORDER BY a.clave
             """,("s",id)))
         {
             await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))
-                partidas.Add(new(r.GetString(0),r.GetInt32(1),r.GetInt32(2),r.GetInt32(3),r.GetInt32(1)-r.GetInt32(3),r.GetInt32(4)));
+                partidas.Add(new(r.GetString(0),r.GetInt32(1),r.GetInt32(2),r.GetInt32(3),r.GetInt32(1)-r.GetInt32(3),r.GetInt32(4)){Nombre=r.GetString(5)});
         }
         var equipos=new List<PiezaPrestada>();
         await using(var q=Comando(cn,tx,"""
-            SELECT e.id,e.numero_inventario,a.clave,x.entregado_en,x.fecha_prevista_devolucion,x.devuelto_en,x.condicion_devolucion
+            SELECT e.id,e.numero_inventario,a.clave,x.entregado_en,x.fecha_prevista_devolucion,x.devuelto_en,x.condicion_devolucion,x.receptor_domiciliario
             FROM almacen.asignacion_equipo x JOIN almacen.equipo_hospitalario e ON e.id=x.equipo_id
             JOIN almacen.articulo a ON a.id=e.articulo_id WHERE x.solicitud_equipo_id=@s ORDER BY x.entregado_en,e.id
             """,("s",id)))
         {
             await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))
                 equipos.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.IsDBNull(3)?null:r.GetFieldValue<DateTimeOffset>(3),r.GetFieldValue<DateTimeOffset>(4),
-                    r.IsDBNull(5)?null:r.GetFieldValue<DateTimeOffset>(5),r.IsDBNull(6)?null:r.GetString(6)));
+                    r.IsDBNull(5)?null:r.GetFieldValue<DateTimeOffset>(5),r.IsDBNull(6)?null:r.GetString(6))
+                    {ReceptorReal=r.IsDBNull(7)?null:JsonSerializer.Deserialize<ReceptorEquipo>(r.GetString(7),Json)});
         }
         if(estado=="AUTORIZADO")
         {
@@ -273,7 +275,7 @@ public sealed class PrestamosEquipo(NpgsqlDataSource principal) : IPrestamosEqui
             await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))
                 reservas.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2)));
         }
-        return new(id,folio,referencia,paciente,estado,motivo,fecha,partidas,equipos,reservas);
+        return new(id,folio,referencia,paciente,estado,motivo,fecha,partidas,equipos,reservas){ReceptorPrevisto=receptor};
     }
 
     private static NpgsqlCommand Comando(NpgsqlConnection cn,NpgsqlTransaction tx,string sql,params (string,object?)[] args)

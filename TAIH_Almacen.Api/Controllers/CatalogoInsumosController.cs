@@ -6,7 +6,7 @@ using TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Consultas;
 namespace TAIH_Almacen.Api.Controllers;
 
 [ApiController]
-[Authorize(Policy = "GestionarSolicitudes")]
+[Authorize(Policy = "BuscarCatalogoInventario")]
 [Route("api/catalogo/insumos")]
 public sealed class CatalogoInsumosController(ISender mediador) : ControllerBase
 {

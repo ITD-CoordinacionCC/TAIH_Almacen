@@ -458,6 +458,8 @@ public sealed partial class CoberturaFlujosPendientesTests
                 .Select(p => new Claim("permiso", "almacen." + p)).ToList();
             claims.Add(new(ClaimTypes.NameIdentifier, Request.Headers["X-Usuario"].ToString()));
             claims.Add(new("area_id", Request.Headers["X-Area"].ToString()));
+            if(Request.Headers.ContainsKey("X-Seguimiento-Global"))
+                claims.Add(new("permiso","almacen.solicitudes.seguimiento.global"));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name)), Scheme.Name)));
         }
     }
