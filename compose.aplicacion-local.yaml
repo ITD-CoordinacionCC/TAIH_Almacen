@@ -8,9 +8,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://127.0.0.1:8081
-      AccesoLocal__Habilitado: "true"
+      AccesoLocal__Habilitado: "${ALMACEN_ACCESO_LOCAL:-true}"
       AccesoLocal__TrabajoSocialTemporal: "${ALMACEN_TS_TEMPORAL:-false}"
-      Seguridad__Url: ""
+      AccesoLocal__PisoTemporal: "${ALMACEN_PISO_TEMPORAL:-false}"
+      Seguridad__Url: "${ALMACEN_SEGURIDAD_URL:-}"
       Inventario__UnidadMedica: UNIDAD-PRUEBA
       ConnectionStrings__AlmacenEscritura: 'Host=principal;Port=5432;Database=${ALMACEN_BASE_APLICACION:?Selecciona la base de pruebas};Username=almacen_escritor;Password="${ALMACEN_ESCRITOR_PASSWORD}"'
       ConnectionStrings__AlmacenLectura: 'Host=replica;Port=5432;Database=${ALMACEN_BASE_APLICACION:?Selecciona la base de pruebas};Username=almacen_lector;Password="${ALMACEN_LECTOR_PASSWORD}"'

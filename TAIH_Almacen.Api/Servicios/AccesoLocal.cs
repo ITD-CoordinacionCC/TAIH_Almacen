@@ -26,6 +26,23 @@ public sealed class AccesoLocal
         if (contexto.Connection.RemoteIpAddress is not { } ip || !IPAddress.IsLoopback(ip))
             return Task.FromResult(Results.StatusCode(403));
         var perfil = contexto.Request.Query["perfil"].ToString();
+        if (perfil == "piso")
+        {
+            var cuenta = configuracion.GetSection("Seguridad:CuentasServicio:piso");
+            if (!configuracion.GetValue<bool>("AccesoLocal:PisoTemporal") ||
+                cuenta["Modulo"] != "HOS" || cuenta["ModuloOrigen"] != "HOS" ||
+                !Guid.TryParse(cuenta["AreaId"], out var area) || area == Guid.Empty ||
+                !Guid.TryParse(cuenta["SolicitanteId"], out var actor) || actor == Guid.Empty)
+                return Task.FromResult<IResult>(Results.BadRequest(new { mensaje = "Perfil local desconocido." }));
+            var permitidos = new[] { "almacen.solicitudes.crear", "almacen.solicitudes.seguimiento",
+                "almacen.catalogo.leer", "almacen.mantenimiento.crear", "almacen.mantenimiento.consultar" };
+            var claimsPiso = (cuenta.GetSection("Permisos").Get<string[]>() ?? [])
+                .Intersect(permitidos).Select(p => new Claim("permiso", p)).ToList();
+            claimsPiso.AddRange([new("sub", actor.ToString()), new("rol", "SERVICIO"),
+                new("modulo", "HOS"), new("almacen_modulo_origen", "HOS"),
+                new("area_id", area.ToString()), new("almacen_solicitante", actor.ToString())]);
+            return Emitir(contexto, claimsPiso, actor);
+        }
         if (perfil is not ("" or "supervisor" or "trabajo-social") ||
             (perfil == "trabajo-social" && !configuracion.GetValue<bool>("AccesoLocal:TrabajoSocialTemporal")))
             return Task.FromResult<IResult>(Results.BadRequest(new { mensaje = "Perfil local desconocido." }));
@@ -41,6 +58,11 @@ public sealed class AccesoLocal
         claims.Add(new Claim("modulo",esTrabajoSocial ? "TS" : "ALM"));
         if (esTrabajoSocial)
             claims.Add(new Claim("area_id","00000000-0000-4000-8000-000000005110"));
+        return Emitir(contexto, claims, personal);
+    }
+
+    private Task<IResult> Emitir(HttpContext contexto, IEnumerable<Claim> claims, Guid personal)
+    {
         var vence = DateTime.UtcNow.AddHours(2);
         var token = new JwtSecurityToken("almacen-desarrollo","almacen-local",claims,
             expires:vence,signingCredentials:new SigningCredentials(llave,SecurityAlgorithms.HmacSha256));

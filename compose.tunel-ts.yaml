@@ -1,4 +1,4 @@
-# Proxy publico limitado a crear solicitudes y consultar un folio.
+# Proxy publico con rutas limitadas para Trabajo Social y Piso Hospitalario.
 services:
   acceso-ts:
     image: nginx:stable-alpine
@@ -6,4 +6,5 @@ services:
       - "127.0.0.1:5082:8080"
     volumes:
       - ./infra/nginx/trabajo-social.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/nginx/rutas-integracion:/etc/nginx/rutas-integracion:ro
     restart: unless-stopped

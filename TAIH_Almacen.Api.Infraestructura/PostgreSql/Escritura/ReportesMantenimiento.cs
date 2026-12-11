@@ -28,7 +28,7 @@ public sealed class ReportesMantenimiento(NpgsqlDataSource fuente) : IReportesMa
         await using var comando = fuente.CreateCommand("""
             INSERT INTO almacen.reporte_mantenimiento AS previo(folio, area_id, folio_referencia, datos)
             SELECT @folio, area_id, @referencia, @datos
-            FROM almacen.area_ref WHERE area_id=@area AND modulo='PH' AND activo
+            FROM almacen.area_ref WHERE area_id=@area AND modulo='HOS' AND activo
             ON CONFLICT (area_id, folio_referencia) DO UPDATE
             SET folio_referencia=previo.folio_referencia WHERE previo.datos=EXCLUDED.datos
             RETURNING folio, estado, equipo_disponible, resolucion

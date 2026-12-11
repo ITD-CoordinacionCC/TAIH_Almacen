@@ -6,7 +6,7 @@ DECLARE zona uuid; area_ts uuid:=md5('cu43:ts')::uuid; area_ph uuid:=md5('cu43:p
 BEGIN
  SELECT id INTO STRICT zona FROM almacen.ubicacion WHERE clave='REST-ZONA';
  INSERT INTO almacen.area_ref(area_id,clave,nombre,modulo) VALUES
-  (area_ts,'REST-TS','Trabajo Social ficticio','TS'),(area_ph,'REST-PH','Piso ficticio','PH');
+  (area_ts,'REST-TS','Trabajo Social ficticio','TS'),(area_ph,'REST-PH','Piso ficticio','HOS');
  INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida,tipo)
  SELECT articulo,'REST-EQUIPO','Equipo ficticio CU43',id,'PZA','EQUIPO' FROM almacen.categoria WHERE clave='EQUIPO';
  INSERT INTO almacen.solicitud_equipo(id,folio,area_id,folio_referencia,paciente_uuid,solicitado_por,fecha_requerida,datos_originales,estado,motivo)

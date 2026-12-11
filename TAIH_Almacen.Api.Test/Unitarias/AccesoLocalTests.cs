@@ -45,6 +45,7 @@ public sealed class AccesoLocalTests
     [InlineData("192.0.2.1", "?perfil=supervisor", 403)]
     [InlineData("127.0.0.1", "?perfil=administrador", 400)]
     [InlineData("127.0.0.1", "?perfil=trabajo-social", 400)]
+    [InlineData("127.0.0.1", "?perfil=piso", 400)]
     public async Task RechazaEmisionRemotaYPerfilesDesconocidos(string ip, string query, int esperado)
     {
         using var servicios = new ServiceCollection().AddLogging().AddAuthorization().BuildServiceProvider();
@@ -77,5 +78,40 @@ public sealed class AccesoLocalTests
         Assert.True(principal.HasClaim("sub", "55555555-5555-4555-8555-555555555555"));
         Assert.DoesNotContain(principal.FindAll("rol"), c => c.Value.StartsWith("ALM_"));
         Assert.Equal("no-store", contexto.Response.Headers.CacheControl);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", 200)]
+    [InlineData("192.0.2.1", 403)]
+    public async Task PisoTemporalConservaSuAreaYSoloPermisosExternos(string ip, int esperado)
+    {
+        var area = Guid.NewGuid(); var actor = Guid.NewGuid();
+        var contexto = new DefaultHttpContext();
+        contexto.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+        contexto.Request.QueryString = new QueryString("?perfil=piso");
+        const string prefijo = "Seguridad:CuentasServicio:piso:";
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            ["AccesoLocal:PisoTemporal"] = "true", [prefijo+"Modulo"] = "HOS",
+            [prefijo+"ModuloOrigen"] = "HOS", [prefijo+"AreaId"] = area.ToString(),
+            [prefijo+"SolicitanteId"] = actor.ToString(),
+            [prefijo+"Permisos:0"] = "almacen.solicitudes.crear",
+            [prefijo+"Permisos:1"] = "almacen.mantenimiento.crear",
+            [prefijo+"Permisos:2"] = "almacen.mantenimiento.resolver",
+            [prefijo+"Permisos:3"] = "almacen.solicitudes.seguimiento.global"
+        }).Build();
+        var emisor = new AccesoLocal();
+        var resultado = await emisor.Crear(contexto, cfg);
+        Assert.Equal(esperado, Assert.IsAssignableFrom<IStatusCodeHttpResult>(resultado).StatusCode);
+        if (esperado != 200) return;
+        var token = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(resultado).Value)
+            .GetProperty("token").GetString();
+        var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(token, emisor.Validacion, out _);
+        Assert.True(principal.IsInRole("SERVICIO"));
+        Assert.True(principal.HasClaim("area_id", area.ToString()));
+        Assert.True(principal.HasClaim("almacen_solicitante", actor.ToString()));
+        Assert.True(principal.HasClaim("almacen_modulo_origen", "HOS"));
+        Assert.Equal(new[] { "almacen.mantenimiento.crear", "almacen.solicitudes.crear" },
+            principal.FindAll("permiso").Select(c => c.Value).Order().ToArray());
     }
 }

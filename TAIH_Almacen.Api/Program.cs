@@ -64,10 +64,10 @@ builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.IRep
     new ReportesMantenimiento(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("RegistrarFallaPiso", policy => policy.RequireRole("SERVICIO")
-        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "PH")
+        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "HOS")
         .RequireClaim("permiso", "almacen.mantenimiento.crear"))
     .AddPolicy("ConsultarFallaPiso", policy => policy.RequireRole("SERVICIO")
-        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "PH")
+        .RequireClaim("modulo", "HOS").RequireClaim("almacen_modulo_origen", "HOS")
         .RequireClaim("permiso", "almacen.mantenimiento.consultar"))
     .AddPolicy("ResolverFallaPiso", policy => policy.RequireRole("ALM_SUPERVISOR_ALMACEN")
         .RequireClaim("modulo", "ALM").RequireClaim("permiso", "almacen.mantenimiento.resolver"));

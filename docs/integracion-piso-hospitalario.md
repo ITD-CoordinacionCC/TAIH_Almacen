@@ -1,11 +1,11 @@
 # Integración con Piso Hospitalario
 
-- Piso enviará `moduloOrigen: "PH"` al crear requisiciones en `POST /api/solicitudes-insumos`.
+- Piso enviará `moduloOrigen: "HOS"` al crear requisiciones en `POST /api/solicitudes-insumos`.
 - El área central provisional es `d0f089bf-a9c4-4d96-83b6-87279a7ce151`.
-  Antes de la prueba, Almacén debe registrar ese UUID como área activa con módulo `PH`.
-- El contrato provisional de Seguridad identifica a Piso como `HOS` en el JWT.
-  La correspondencia de identidad `HOS` con el área autorizada de `PH`
-  sigue pendiente de implementar y verificar con un token real.
+  Antes de la prueba, Almacén debe registrar ese UUID como área activa con módulo `HOS`.
+- Seguridad y las solicitudes usan `HOS`. La cuenta configurada es `piso`,
+  con `sub` y `client_id` iguales a `piso` y `rol: SERVICIO`.
+  Falta verificar el token real contra la instancia de Seguridad acordada.
 - Piso conserva habitación y cama en su módulo y los vincula al folio de
   la requisición. La entrega se hace en el área central.
 
@@ -25,16 +25,16 @@ publica para consulta de Piso. El operador de Piso decide la disponibilidad
 de su cama. La reparación queda fuera del alcance.
 
 Aplicar `024_reportes_mantenimiento_piso.sql` y dar de alta el área de
-pruebas de Piso como módulo `PH` en `almacen.area_ref`. En
+pruebas de Piso como módulo `HOS` en `almacen.area_ref`. En
 `Seguridad:CuentasServicio:<client_id>` configurar `Modulo=HOS`,
-`ModuloOrigen=PH`, `AreaId`, un `SolicitanteId` estable y los permisos
+`ModuloOrigen=HOS`, `AreaId`, un `SolicitanteId` estable y los permisos
 `almacen.mantenimiento.crear` y `almacen.mantenimiento.consultar`.
 
 Con su token de servicio, Piso envía `POST /api/reportes-mantenimiento`.
 
 ```json
 {
-  "folioReferencia": "PH-MT-0001",
+  "folioReferencia": "HOS-MT-2026-000001",
   "habitacion": "204",
   "cama": "B",
   "equipo": "Bomba de infusión",

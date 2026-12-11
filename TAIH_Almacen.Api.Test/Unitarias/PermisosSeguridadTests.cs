@@ -9,7 +9,7 @@ public class PermisosSeguridadTests
 {
     [Theory]
     [InlineData("TS", true)]
-    [InlineData("PH", false)]
+    [InlineData("HOS", false)]
     public async Task SoloTrabajoSocialObtienePermisosExternosDeEquipoSinOperarInventario(string origen,bool permite)
     {
         const string prefijo="Seguridad:CuentasServicio:cliente-prueba:";
