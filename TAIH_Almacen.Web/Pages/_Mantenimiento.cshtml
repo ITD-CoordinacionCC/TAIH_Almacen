@@ -1,0 +1,102 @@
+﻿<section id="mantenimiento-panel" hidden>
+ <div class="iv-botones"><button id="mt-listar" type="button">Actualizar reportes abiertos</button></div>
+ <p id="mt-estado" role="status"></p>
+ <div id="mt-lista"></div>
+ <div class="iv-botones">
+  <button id="mt-anterior" type="button" disabled>Anterior</button>
+  <button id="mt-siguiente" type="button" disabled>Siguiente</button>
+ </div>
+ <form id="mt-form" class="bs-detalle" hidden>
+  <h2 id="mt-folio" tabindex="-1"></h2>
+  <p id="mt-detalle"></p>
+  <label>¿El equipo quedó disponible?
+   <select id="mt-disponible" required><option value="">Seleccionar</option><option value="si">Sí</option><option value="no">No</option></select>
+  </label>
+  <label>Resolución<textarea id="mt-resolucion" required rows="3"></textarea></label>
+  <p class="nota">Las piezas devueltas conservan su revisión técnica pendiente.</p>
+  <button id="mt-guardar" type="submit">Guardar resolución</button>
+ </form>
+</section>
+<script>
+(()=>{
+ const get=id=>document.getElementById('mt-'+id);
+ const formulario=get('form'), estado=get('estado'), lista=get('lista');
+ let desplazamiento=0, seleccionado=null, ocupado=false;
+ async function api(ruta='', datos){
+  const token=document.getElementById('token').value.trim();
+  if(!token)throw new Error('Entra a Almacén para consultar reportes.');
+  const headers={Authorization:'Bearer '+token};
+  if(datos)headers['Content-Type']='application/json';
+  const respuesta=await fetch('/api/reportes-mantenimiento'+ruta,{
+   headers,method:datos?'PATCH':'GET',body:datos?JSON.stringify(datos):undefined
+  });
+  if(respuesta.ok)return respuesta.json();
+  const mensajes={401:'Tu sesión venció. Renueva el acceso.',403:'Tu cuenta carece del permiso para esta operación.',404:'El reporte ya no está disponible.',409:'El reporte ya tiene una resolución. Actualiza la bandeja.'};
+  const error=await respuesta.json().catch(()=>null);
+  throw new Error(error?.mensaje??mensajes[respuesta.status]??'No se pudo completar la operación ('+respuesta.status+').');
+ }
+ function abrir(reporte){
+  seleccionado=reporte.folio;
+  formulario.reset();
+  get('folio').textContent=reporte.folio;
+  const datos=reporte.datos;
+  get('detalle').textContent=datos.descripcion;
+  formulario.hidden=false;
+  get('folio').focus();
+ }
+ async function cargar(pagina=0, mensaje=''){
+  if(ocupado)return;
+  ocupado=true;
+  formulario.hidden=true;
+  lista.replaceChildren();
+  get('anterior').disabled=get('siguiente').disabled=true;
+  estado.textContent='Consultando reportes…';
+  try{
+   const reportes=await api('?desplazamiento='+pagina);
+   desplazamiento=pagina;
+   for(const reporte of reportes){
+    const datos=reporte.datos;
+    const tarjeta=document.createElement('article');
+    const titulo=document.createElement('h3');
+    titulo.textContent=reporte.folio+' · '+datos.equipo;
+    const detalle=document.createElement('p');
+    detalle.textContent='Habitación '+datos.habitacion+', cama '+datos.cama+' · '+datos.prioridad
+     +(datos.numeroInventario?' · Inventario '+datos.numeroInventario:'');
+    const descripcion=document.createElement('p');
+    descripcion.textContent=datos.descripcion;
+    const boton=document.createElement('button');
+    boton.type='button';
+    boton.textContent='Resolver '+reporte.folio;
+    boton.onclick=()=>{if(!ocupado)abrir(reporte);};
+    tarjeta.append(titulo,detalle,descripcion,boton);
+    lista.append(tarjeta);
+   }
+   estado.textContent=[mensaje,reportes.length?reportes.length+' reportes abiertos en esta página.':'Sin reportes abiertos en esta página.'].filter(Boolean).join(' ');
+   get('anterior').disabled=pagina===0;
+   get('siguiente').disabled=reportes.length<50;
+  }catch(error){estado.textContent=[mensaje,error.message].filter(Boolean).join(' ');}
+  finally{ocupado=false;}
+ }
+ formulario.onsubmit=async evento=>{
+  evento.preventDefault();
+  if(ocupado||!seleccionado)return;
+  const resolucion=get('resolucion').value.trim();
+  if(!resolucion){estado.textContent='Escribe la resolución del reporte.';get('resolucion').focus();return;}
+  ocupado=true;
+  get('guardar').disabled=true;
+  let confirmado=false;
+  try{
+   await api('/'+encodeURIComponent(seleccionado)+'/resolucion',{
+    equipoDisponible:get('disponible').value==='si',resolucion
+   });
+   confirmado=true;
+  }catch(error){estado.textContent=error.message;}
+  finally{ocupado=false;get('guardar').disabled=false;}
+  if(confirmado)await cargar(0,'Resolución guardada para '+seleccionado+'.');
+ };
+ get('listar').onclick=()=>cargar();
+ get('anterior').onclick=()=>cargar(Math.max(0,desplazamiento-50));
+ get('siguiente').onclick=()=>cargar(desplazamiento+50);
+ document.addEventListener('almacen:mantenimiento',()=>cargar());
+})();
+</script>

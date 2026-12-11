@@ -5,6 +5,8 @@ const grupos={
  'Recepción':['EntregasPrevistas','OrigenesRecepcion','Recepciones','ExcepcionesEntrega','InspeccionesResguardo'],
  'Inventario':['Inventario','CatalogoInsumos','Ubicaciones','Reubicaciones','Rotacion','ExcepcionesRotacion','Caducidades','TramitesCaducidad','Cuarentenas','InventariosFisicos','CapturasFisicas','InvestigacionesConteo','CierresInventario','Kardex','Aperturas'],
  'Solicitudes y surtimiento':['SolicitudesInsumos','EvaluacionesSolicitudes','ReservasSolicitudes','CambiosReservas','SalidasSolicitudes','AcusesSalidas','SeguimientoSolicitudes','FaltantesSolicitudes','DevolucionesInternas','TransferenciasInternas','RepartoExistencias','Mermas','ResolucionesMermas','RetirosLotes'],
+ 'Préstamos de equipo':['SolicitudesEquipo','ArticulosCatalogo'],
+ 'Mantenimiento':['ReportesMantenimiento'],
  'Reabasto y alertas':['Reabasto','SolicitudesReabasto','Alertas','AlertasInsumos'],
  'Planeación y capacidad':['Capacidad','FichasConsumo','Demanda','Deficit','Disponibilidad'],
  'Auditoría y contingencia':['Bitacora','Contingencias','Integraciones']
@@ -69,8 +71,10 @@ if ($('local')) $('local').onclick=async()=>{
   $('token').value=(await response.json()).token;
   $('session').textContent='Almacén de prueba';
   $('status').textContent='Acceso local activo.';
+  document.dispatchEvent(new Event('almacen:acceso'));
  } catch { $('status').textContent='No se pudo obtener el acceso local.'; }
 };
+document.getElementById('login').addEventListener('close',()=>document.dispatchEvent(new Event('almacen:acceso')));
 $('practice').onchange=()=>{
  operation();
  $('practice-note').hidden=!$('practice').checked;
@@ -94,13 +98,36 @@ $('example').onclick=()=>{
  $('status').textContent='Ejemplo cargado. Ejecuta la operación para ver el resultado simulado.';
 };
 $('process').onchange=proceso;$('operation').onchange=operation;
-for(const [nombre,lista] of Object.entries(grupos)){
+const tareas={
+ 'Inventario':['Consultar existencias','Busca un artículo y revisa lo que está disponible en cada lote y ubicación.'],
+ 'Recepción':['Recibir mercancía','Registra lo recibido, valida las cantidades y confirma la entrada al almacén.'],
+ 'Solicitudes y surtimiento':['Atender solicitudes','Autoriza y prepara los insumos solicitados por las áreas del hospital.'],
+ 'Préstamos de equipo':['Préstamos de equipo','Atiende los apoyos de Trabajo Social y controla cada pieza hasta su devolución.'],
+ 'Mantenimiento':['Mantenimiento','Consulta los reportes de falla de Piso y registra su resolución.']
+};
+for(const nombre of [...Object.keys(tareas),...Object.keys(grupos).filter(x=>!tareas[x])]){
+ const lista=grupos[nombre];
  const disponibles=lista.filter(p=>catalog.some(o=>o.proceso===p));if(!disponibles.length)continue;
- const btn=el('button',nombre);$('nav').append(btn);btn.onclick=()=>{
- for(const b of $('nav').children)b.setAttribute('aria-current',String(b===btn));
- $('heading').textContent=nombre;selectOptions('process',disponibles.map(p=>[p,titulo(p)]));proceso()};
+ const btn=el('button',tareas[nombre]?.[0]??nombre);btn.type='button';
+ $(tareas[nombre]?'nav-tareas':'nav-otras').append(btn);btn.onclick=()=>{
+ for(const b of $('nav').querySelectorAll('button'))b.setAttribute('aria-current',String(b===btn));
+ $('heading').textContent=tareas[nombre]?.[0]??nombre;
+ $('tarea-descripcion').textContent=tareas[nombre]?.[1]??'Consulta las herramientas disponibles para este proceso.';
+ $('inventario-panel').hidden=nombre!=='Inventario';$('recepcion-panel').hidden=nombre!=='Recepción';
+ $('solicitudes-panel').hidden=nombre!=='Solicitudes y surtimiento';
+ $('prestamos-panel').hidden=nombre!=='Préstamos de equipo';
+ $('mantenimiento-panel').hidden=nombre!=='Mantenimiento';
+ $('tarea-ayuda').hidden=['Inventario','Recepción','Solicitudes y surtimiento','Préstamos de equipo','Mantenimiento'].includes(nombre);
+ $('tarea-ayuda').textContent='Abre las operaciones de esta sección y selecciona la acción que necesitas. Conserva el folio para continuar con el siguiente paso.';
+ $('herramientas').open=false;
+ selectOptions('process',disponibles.map(p=>[p,titulo(p)]));proceso();
+ if(nombre==='Mantenimiento')document.dispatchEvent(new Event('almacen:mantenimiento'));
+ if(nombre==='Inventario')document.dispatchEvent(new Event('almacen:inventario'));
+ if(nombre==='Solicitudes y surtimiento')document.dispatchEvent(new Event('almacen:solicitudes'));
+ if(nombre==='Préstamos de equipo')document.dispatchEvent(new Event('almacen:prestamos'));
+ };
 }
-$('nav').firstElementChild?.click();
+$('nav-tareas').firstElementChild?.click();
 $('form').onsubmit=async event=>{
  event.preventDefault();const inicio=revision;const {metodo}=current;
  let ruta=current.ruta,body;const query=new URLSearchParams();

@@ -287,6 +287,38 @@ autenticacion de prueba, no certifica la identidad institucional.
 
 ## Verificacion local
 
+La pantalla de Almacen incluye una bandeja de prestamos, detalle, autorizacion,
+entregas por numero de inventario y devoluciones con ubicacion seleccionable.
+La creacion del apoyo sigue siendo responsabilidad del cliente de Trabajo
+Social. Las nuevas consultas no requieren otra migracion:
+
+- `GET /api/solicitudes-equipo?estado=PENDIENTES&q=TS-&pagina=1&tamano=20`:
+  devuelve `solicitudes`, `pagina` y `hayMas`. Aplica el mismo ambito por area
+  que el detalle; el permiso global permite consultar todas las areas.
+  Se busca por folio de Almacen, referencia TS o nombre del area, hasta 100
+  caracteres. Pagina de 1 a 100000, tamano de 1 a 100.
+- `estado` acepta los estados del contrato, `TODAS`, `PENDIENTES`,
+  `EN_PRESTAMO` o `VENCIDOS`. Pendientes excluye rechazados, cancelados y
+  devueltos completos. En prestamo exige piezas sin retornar; vencidos exige
+  piezas abiertas cuya fecha prevista ya paso. Los parciales se calculan
+  con las asignaciones reales, como en la consulta individual.
+- `GET /api/solicitudes-equipo/capacidades`: devuelve las acciones permitidas
+  al usuario autenticado. La pantalla utiliza esos permisos efectivos para
+  mostrar sus acciones; la API sigue autorizando cada operacion.
+- `GET /api/solicitudes-equipo/ubicaciones-devolucion`: solo con permiso
+  `almacen.equipos.devolver`. Lista ubicaciones activas de CENTRAL por clave,
+  descripcion y condicion. La devolucion sigue validando capacidad y perfil
+  dentro de la transaccion; aparecer en el selector no garantiza espacio.
+
+El detalle conserva los campos anteriores y agrega `receptorPrevisto`,
+`nombre` en cada partida y `receptorReal` en cada pieza entregada. Las
+respuestas de reintentos guardadas antes de esta ampliacion pueden no tener
+esos campos; usar GET para obtener el detalle actual. La pantalla conserva
+la clave de operacion al reintentar el mismo contenido durante la sesion y
+consulta el detalle actual despues de guardar. Mantenimiento tiene una
+seccion separada; cerrar un reporte no libera el bloqueo de revision de un
+equipo devuelto.
+
 Verificado el 11 de diciembre de 2026 con
 `python scripts/probar_recepcion_pendientes.py`: 83 pruebas aprobadas,
 incluidos cinco escenarios HTTP de prestamos, y nueve scripts SQL de
@@ -305,3 +337,10 @@ de pruebas; sigue pendiente el ensayo con JWT reales y modulos desplegados.
 La migracion 025 conserva el SQL de la antigua 024 de prestamos. Esta
 verificacion uso otra base temporal, eliminada al terminar, sin modificar
 los prestamos ni repetir migraciones en `hsp_almacen`.
+
+Con las bandejas de solicitudes y prestamos se ejecutaron 100 pruebas y los
+nueve scripts SQL, todos aprobados. Se agregaron escenarios de paginacion y
+aislamiento por area, estados parciales y vencimientos, capacidades por rol
+y ubicaciones de retorno sin conceder permisos de administracion de zonas.
+La vista previa usa una copia de la base local; los ejemplos de pantalla no
+representan pacientes ni equipos habilitados para uso clinico real.

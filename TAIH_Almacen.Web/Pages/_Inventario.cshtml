@@ -1,0 +1,106 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuracion
+<section id="inventario-panel" data-unidad="@Configuracion["Inventario:UnidadMedica"]">
+<form id="iv-form">
+<div class="iv-filtros">
+<div class="iv-buscador"><label>Artículo<input id="iv-articulo" type="search" autocomplete="off" maxlength="100" placeholder="Buscar por nombre o clave" aria-describedby="iv-ayuda" aria-controls="iv-sugerencias"></label><p id="iv-ayuda" class="nota">Escribe al menos dos caracteres y selecciona un resultado. Vacío muestra todos los insumos.</p><div id="iv-sugerencias" class="iv-sugerencias" aria-label="Artículos encontrados" hidden></div><p id="iv-busqueda-estado" class="nota" role="status"></p></div>
+<label>Almacén<select id="iv-almacen"><option value="CENTRAL">Almacén central</option><option value="SUBALMACEN">Subalmacenes</option></select></label>
+<details style="grid-column:1/-1;margin:8px 0"><summary>Filtrar por lote, ubicación o disponibilidad</summary><div class="iv-extra"><label>Lote<input id="iv-lote" placeholder="Todos los lotes" maxlength="40"></label><label>Ubicación<input id="iv-ubicacion" placeholder="Todas las ubicaciones" list="iv-ubicaciones" maxlength="30"></label><datalist id="iv-ubicaciones"></datalist><label>Disponibilidad<select id="iv-disponibilidad"><option value="">Todos los registros</option><option value="Libre">Con unidades disponibles</option><option value="Reservado">Con unidades reservadas</option><option value="NoSurtible">Con unidades no surtibles</option></select></label></div></details>
+<div class="iv-botones"><button id="iv-consultar" type="submit">Consultar existencias</button><button id="iv-limpiar" class="secundario" type="button">Limpiar filtros</button></div>
+</div></form>
+<p id="iv-estado" class="aviso" role="status" aria-live="polite">Entra al almacén para consultar las existencias.</p>
+<div id="iv-datos" hidden>
+<div class="iv-resumen"><div><strong id="iv-articulos">0</strong><span>Artículos encontrados</span></div><div><strong id="iv-registros">0</strong><span>Registros de lote y ubicación</span></div><div><strong id="iv-con-disponible">0</strong><span>Registros con disponibilidad</span></div></div>
+<p class="nota">Cantidades en la unidad base de cada artículo. El equipo individual se consulta en Préstamos de equipo.</p>
+<div class="iv-tabla"><table><caption class="nota" style="text-align:left;padding:12px">Existencias según los filtros consultados</caption><thead><tr><th scope="col">Artículo</th><th scope="col">Lote</th><th scope="col">Ubicación</th><th scope="col" class="numero">Físico</th><th scope="col" class="numero">Reservado</th><th scope="col" class="numero">No surtible</th><th scope="col" class="numero">Disponible</th></tr></thead><tbody id="iv-filas"></tbody></table></div>
+<div class="iv-paginacion"><span id="iv-pagina-estado"></span><div><button id="iv-anterior" class="secundario" type="button">Anterior</button><button id="iv-siguiente" class="secundario" type="button">Siguiente</button></div></div>
+</div></section>
+<script>
+(()=>{
+ const get=id=>document.getElementById('iv-'+id),panel=document.getElementById('inventario-panel');
+ const nombres=new Map();let registros=[],pagina=0,seleccion=null,temporizador,peticionBusqueda,peticionInventario;
+ const formato=new Intl.NumberFormat('es-MX',{maximumFractionDigits:2});
+ function estado(texto,error=false){get('estado').textContent=texto;get('estado').dataset.error=String(error);}
+ function token(){return document.getElementById('token').value.trim();}
+ async function leer(r){
+  if(!r.ok)throw new Error(r.status===401?'Tu sesión no está disponible o venció. Vuelve a entrar en Acceso.':r.status===403?'Tu usuario no tiene permiso para esta consulta.':'No se pudo completar la consulta. Revisa los filtros e intenta nuevamente.');
+  return r.json();
+ }
+ function dibujar(){
+  const inicio=pagina*20,filas=get('filas');filas.replaceChildren();
+  for(const x of registros.slice(inicio,inicio+20)){
+   const tr=document.createElement('tr'),articulo=document.createElement('td');
+   const titulo=document.createElement('strong');titulo.textContent=nombres.get(x.clave)??x.clave;articulo.append(titulo);
+   if(nombres.has(x.clave)){const clave=document.createElement('small');clave.textContent=x.clave;articulo.append(clave);}
+   tr.append(articulo);
+   for(const valor of [x.lote??'Sin lote',x.ubicacion]){const td=document.createElement('td');td.textContent=valor;tr.append(td);}
+   for(const [i,valor] of [x.fisico,x.reservado,x.noSurtible,x.libre].entries()){
+    const td=document.createElement('td');td.className='numero'+(i===3?' iv-disponible':'');td.textContent=formato.format(valor??0);tr.append(td);
+   }
+   filas.append(tr);
+  }
+  get('pagina-estado').textContent=`Mostrando ${inicio+1}–${Math.min(inicio+20,registros.length)} de ${registros.length} registros`;
+  get('anterior').disabled=pagina===0;get('siguiente').disabled=inicio+20>=registros.length;
+ }
+ async function consultar(){
+  peticionInventario?.abort();peticionInventario=new AbortController();const activa=peticionInventario;
+  get('consultar').disabled=false;
+  get('datos').hidden=true;get('sugerencias').hidden=true;
+  if(!token()){estado('Entra al almacén con el botón de la parte superior para consultar las existencias.');return;}
+  if(!panel.dataset.unidad){estado('Falta configurar la unidad médica de este ambiente. Solicita al administrador que la configure.',true);return;}
+  const texto=get('articulo').value.trim();
+  if(texto && (!seleccion || texto!==seleccion.nombre)){estado('Selecciona un artículo de los resultados de búsqueda o limpia el campo para ver todos.',true);return;}
+  const query=new URLSearchParams({unidad:panel.dataset.unidad,almacen:get('almacen').value});
+  if(seleccion&&texto)query.set('clave',seleccion.clave);
+  for(const campo of ['lote','ubicacion'])if(get(campo).value.trim())query.set(campo,get(campo).value.trim());
+  if(get('disponibilidad').value)query.set('estado',get('disponibilidad').value);
+  get('consultar').disabled=true;estado('Consultando existencias…');
+  try{
+   const r=await fetch('/api/inventario?'+query,{headers:{Authorization:'Bearer '+token()},signal:activa.signal});
+   const datos=await leer(r);if(activa!==peticionInventario)return;
+   registros=datos;pagina=0;
+   if(!registros.length){estado('No hay existencias que coincidan con estos filtros. Puedes limpiar los filtros y volver a consultar.');return;}
+   get('articulos').textContent=new Set(registros.map(x=>x.clave)).size;
+   get('registros').textContent=registros.length;
+   get('con-disponible').textContent=registros.filter(x=>x.libre>0).length;
+   get('ubicaciones').replaceChildren(...[...new Set(registros.map(x=>x.ubicacion))].sort().map(x=>{const o=document.createElement('option');o.value=x;return o;}));
+   estado('Consulta actualizada a las '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})+'.');
+   get('datos').hidden=false;dibujar();
+  }catch(e){if(e.name!=='AbortError')estado(e instanceof TypeError?'No se pudo conectar con el almacén. Intenta nuevamente.':e.message,true);}
+  finally{if(activa===peticionInventario)get('consultar').disabled=false;}
+ }
+ get('form').onsubmit=e=>{e.preventDefault();consultar();};
+ get('articulo').oninput=()=>{
+  if(registros.length)estado('Filtros modificados. Pulsa Consultar existencias para actualizar la tabla.');
+  clearTimeout(temporizador);peticionBusqueda?.abort();seleccion=null;
+  get('sugerencias').replaceChildren();get('sugerencias').hidden=true;get('busqueda-estado').textContent='';
+  const q=get('articulo').value.trim();if(q.length<2)return;
+  if(!token()){get('busqueda-estado').textContent='Entra al almacén para buscar artículos.';return;}
+  temporizador=setTimeout(async()=>{
+   peticionBusqueda=new AbortController();const activa=peticionBusqueda;
+   get('busqueda-estado').textContent='Buscando artículos…';
+   try{
+    const r=await fetch('/api/catalogo/insumos?q='+encodeURIComponent(q),{headers:{Authorization:'Bearer '+token()},signal:activa.signal});
+    const opciones=await leer(r);if(activa!==peticionBusqueda||activa.signal.aborted)return;
+    get('sugerencias').replaceChildren();get('sugerencias').hidden=!opciones.length;
+    get('busqueda-estado').textContent=opciones.length?'Selecciona un artículo de la lista.':'No se encontraron artículos. Prueba otra clave o nombre.';
+    for(const a of opciones){
+     nombres.set(a.clave,a.nombre);const b=document.createElement('button');b.type='button';b.textContent=a.nombre;
+     const small=document.createElement('small');small.textContent=a.clave+' · '+a.unidadBase;b.append(small);
+     b.onclick=()=>{seleccion=a;get('articulo').value=a.nombre;get('sugerencias').hidden=true;get('busqueda-estado').textContent='Seleccionado: '+a.clave;get('consultar').focus();};
+     get('sugerencias').append(b);
+    }
+   }catch(e){if(e.name!=='AbortError')get('busqueda-estado').textContent=e.message;}
+  },250);
+ };
+ for(const nombre of ['almacen','lote','ubicacion','disponibilidad'])get(nombre).addEventListener('input',()=>{
+  if(registros.length)estado('Filtros modificados. Pulsa Consultar existencias para actualizar la tabla.');
+ });
+ get('limpiar').onclick=()=>{
+  peticionBusqueda?.abort();clearTimeout(temporizador);seleccion=null;get('form').reset();get('busqueda-estado').textContent='';get('sugerencias').hidden=true;consultar();
+ };
+ get('anterior').onclick=()=>{if(pagina>0){pagina--;dibujar();}};
+ get('siguiente').onclick=()=>{if((pagina+1)*20<registros.length){pagina++;dibujar();}};
+ document.addEventListener('almacen:acceso',()=>{if(!panel.hidden)consultar();});
+ document.addEventListener('almacen:inventario',()=>{if(token())consultar();});
+})();
+</script>

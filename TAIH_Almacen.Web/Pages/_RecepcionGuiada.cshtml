@@ -6,11 +6,11 @@
 <p id="rg-paso" role="status">Paso 1 de 3 · Registrar mercancía</p>
 <p id="rg-modo" role="status">Demostración · Datos de ejemplo en esta pantalla</p>
 <label><input id="rg-demo" type="checkbox" checked> Demostración de recepción</label>
-<p>La demostración conserva sus datos en esta pantalla. Para registrar en la API, utiliza los UUID del catálogo y el acceso de Almacén.</p>
+<p>La demostración conserva sus datos en esta pantalla. Para registrar en la API, elige los registros del catálogo con tu acceso de Almacén.</p>
 <button type="button" id="rg-ejemplo">Preparar recepción de ejemplo</button>
 <form id="rg-registro">
 <label>Folio<input id="rg-folio" required maxlength="20"></label>
-<label>Proveedor · UUID<input id="rg-proveedor" required pattern="[0-9a-fA-F-]{36}"></label>
+<div id="rg-proveedor"></div>
 <label>Documento de entrega<input id="rg-documento" required maxlength="60"></label>
 <label>Orden de compra opcional<input id="rg-orden" maxlength="60"></label>
 <div id="rg-lineas"></div>
@@ -44,6 +44,7 @@
   obtener('modo').textContent=obtener('demo').checked
    ? 'Demostración · Datos de ejemplo en esta pantalla'
    : 'Conectado a la API · Registrar y confirmar guardan cambios en la base configurada';
+  limpiarCatalogos();
  };
  function campo(parent,nombre,tipo='text',valor='',required=true){
   const label=document.createElement('label');label.textContent=nombre;
@@ -51,13 +52,86 @@
   if(tipo==='number'){input.min=0;input.step='.01';}
   label.append(input);parent.append(label);return input;
  }
+ const ejemplos={
+  proveedores:{id:'47000000-0000-0000-0000-000000000001',nombre:'Proveedor de demostración'},
+  articulos:{id:'47000000-0000-0000-0000-000000000002',nombre:'Gasa estéril',clave:'DEMO-GASA'},
+  ubicaciones:{id:'47000000-0000-0000-0000-000000000003',nombre:'DEMO-A01 · CENTRAL'}
+ };
+ const catalogos=[];
+ function selector(parent, nombre, tipo){
+  const contenedor=document.createElement('div');
+  const filtro=campo(contenedor,'Buscar '+nombre.toLowerCase(),'search','',false);
+  filtro.maxLength=100;
+  const boton=document.createElement('button');
+  boton.type='button';boton.textContent='Buscar '+nombre.toLowerCase();
+  const etiqueta=document.createElement('label');
+  etiqueta.textContent=nombre;
+  const lista=document.createElement('select');
+  lista.required=true;
+  etiqueta.append(lista);
+  const estado=document.createElement('p');
+  estado.className='nota';estado.setAttribute('role','status');
+  contenedor.append(boton,etiqueta,estado);parent.append(contenedor);
+  let version=0;
+  function mostrar(opciones){
+   lista.replaceChildren(new Option('Seleccionar '+nombre.toLowerCase(),''));
+   for(const opcion of opciones)
+    lista.add(new Option([opcion.nombre,opcion.clave].filter(Boolean).join(' · '),opcion.id));
+  }
+  function reiniciar(){
+   version++;
+   filtro.value='';boton.disabled=false;estado.textContent='';
+   mostrar(obtener('demo').checked?[ejemplos[tipo]]:[]);
+  }
+  boton.onclick=async()=>{
+   const actual=++version;
+   const q=filtro.value.trim();
+   if(obtener('demo').checked){
+    const ejemplo=ejemplos[tipo];
+    const coincide=[ejemplo.nombre,ejemplo.clave].join(' ').toLowerCase().includes(q.toLowerCase());
+    mostrar(coincide?[ejemplo]:[]);
+    estado.textContent=coincide?'Selecciona el resultado de demostración.':'Sin coincidencias.';
+    return;
+   }
+   const token=document.getElementById('token').value.trim();
+   if(!token){estado.textContent='Entra en Acceso antes de buscar.';return;}
+   boton.disabled=true;estado.textContent='Buscando…';
+   try{
+    const respuesta=await fetch('/api/recepciones/catalogo/'+tipo+'?'+new URLSearchParams({q}),{
+     headers:{Authorization:'Bearer '+token}
+    });
+    if(!respuesta.ok)throw new Error(respuesta.status===403?'Tu cuenta carece del permiso de recepción.':
+     respuesta.status===401?'Renueva tu acceso.':'No se pudo consultar el catálogo.');
+    const datos=await respuesta.json();
+    if(actual!==version)return;
+    mostrar(datos.opciones);
+    estado.textContent=datos.hayMas?'Se muestran 30 resultados. Refina la búsqueda si hace falta.':
+     datos.opciones.length?'Selecciona un resultado.':'Sin coincidencias.';
+   }catch(error){if(actual===version)estado.textContent=error.message;}
+   finally{if(actual===version)boton.disabled=false;}
+  };
+  filtro.onkeydown=evento=>{if(evento.key==='Enter'){evento.preventDefault();boton.click();}};
+  reiniciar();
+  const control={lista,reiniciar,contenedor};
+  catalogos.push(control);
+  return control;
+ }
+ const proveedor=selector(obtener('proveedor'),'Proveedor','proveedores').lista;
+ function limpiarCatalogos(){
+  for(let i=catalogos.length-1;i>=0;i--){
+   if(catalogos[i].contenedor.isConnected)catalogos[i].reiniciar();
+   else catalogos.splice(i,1);
+  }
+ }
+ document.addEventListener('almacen:acceso',limpiarCatalogos);
  function agregar(datos={}){
   const box=document.createElement('fieldset');
   const legend=document.createElement('legend');legend.textContent='Insumo recibido';box.append(legend);
-  const articulo=campo(box,'Artículo · UUID','text',datos.articuloId??'');
-  const nombre=campo(box,'Nombre para identificar la partida','text',datos.nombre??'');
+  const articulo=selector(box,'Artículo','articulos').lista;
+  articulo.value=datos.articuloId??'';
   const cantidad=campo(box,'Cantidad recibida','number',datos.recibida??'');
-  const ubicacion=campo(box,'Ubicación de destino · UUID','text',datos.ubicacionDestinoId??'');
+  const ubicacion=selector(box,'Ubicación de destino','ubicaciones').lista;
+  ubicacion.value=datos.ubicacionDestinoId??'';
   const lote=campo(box,'Lote opcional','text',datos.lote??'',false);
   const caducidad=campo(box,'Caducidad opcional','date',datos.caducidad??'',false);
   const condicion=document.createElement('select');
@@ -65,7 +139,7 @@
   const etiqueta=document.createElement('label');etiqueta.textContent='Condición';etiqueta.append(condicion);box.append(etiqueta);
   const tecnica=campo(box,'Requiere aceptación técnica','checkbox','',false);
   const quitar=document.createElement('button');quitar.type='button';quitar.textContent='Quitar insumo';
-  const fila={box,leer:()=>({nombre:nombre.value,articuloId:articulo.value.trim(),recibida:Number(cantidad.value),
+  const fila={box,leer:()=>({nombre:articulo.selectedOptions[0]?.textContent,articuloId:articulo.value.trim(),recibida:Number(cantidad.value),
    ubicacionDestinoId:ubicacion.value.trim(),lote:lote.value||null,caducidad:caducidad.value||null,
    condicion:condicion.value,requiereAceptacionTecnica:tecnica.checked})};
   quitar.onclick=()=>{partidas=partidas.filter(p=>p!==fila);box.remove();};box.append(quitar);
@@ -95,7 +169,7 @@
   reiniciar();obtener('demo').checked=true;
   obtener('demo').onchange();
   obtener('folio').value='DEMO-REC-001';obtener('documento').value='DEMO-FACT-001';
-  obtener('proveedor').value='47000000-0000-0000-0000-000000000001';
+  proveedor.value='47000000-0000-0000-0000-000000000001';
   partidas=[];obtener('lineas').replaceChildren();
   agregar({nombre:'Gasa estéril',articuloId:'47000000-0000-0000-0000-000000000002',recibida:100,
    ubicacionDestinoId:'47000000-0000-0000-0000-000000000003',lote:'DEMO-001',
@@ -108,11 +182,11 @@
    const lineas=partidas.map(p=>p.leer());
    nombres=lineas.map(p=>p.nombre);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-   if(!uuid.test(obtener('proveedor').value)||lineas.some(p=>!uuid.test(p.articuloId)||!uuid.test(p.ubicacionDestinoId)))
-    throw new Error('Revisa los UUID de proveedor, artículos y ubicaciones.');
+   if(!uuid.test(proveedor.value)||lineas.some(p=>!uuid.test(p.articuloId)||!uuid.test(p.ubicacionDestinoId)))
+    throw new Error('Selecciona el proveedor, el artículo y la ubicación de cada partida.');
    modoDemo=obtener('demo').checked;
    if(!modoDemo&&!confirm('¿Registrar esta mercancía en la base conectada?'))return;
-   const datos={folio:obtener('folio').value,proveedorId:obtener('proveedor').value,documento:obtener('documento').value,
+   const datos={folio:obtener('folio').value,proveedorId:proveedor.value,documento:obtener('documento').value,
     orden:obtener('orden').value||null,partidas:lineas.map(({nombre,...p})=>p)};
    const resultado=modoDemo?{id:crypto.randomUUID(),partidas:lineas.map(()=>crypto.randomUUID())}:await enviar('/api/recepciones',datos);
    recepcion=resultado.id;

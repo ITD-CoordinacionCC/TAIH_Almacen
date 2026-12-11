@@ -16,7 +16,7 @@ using Xunit;
 
 namespace TAIH_Almacen.Api.Test.Integracion;
 
-public sealed class PrestamosEquipoHttpTests
+public sealed partial class PrestamosEquipoHttpTests
 {
     [ConIntegracionSurtimiento]
     public async Task ReportesDePisoSiguenOperandoJuntoConPrestamosDeTrabajoSocial()

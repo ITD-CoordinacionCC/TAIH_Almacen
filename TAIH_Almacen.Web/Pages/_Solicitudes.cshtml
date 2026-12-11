@@ -1,0 +1,207 @@
+<section id="solicitudes-panel" hidden>
+<form id="bs-filtros" class="iv-filtros"><label>Buscar solicitud<input id="bs-busqueda" type="search" maxlength="100" placeholder="Folio o nombre del área"></label><label>Estado<select id="bs-estado-filtro"><option value="PENDIENTES">Pendientes de atención</option><option value="SOLICITADA">Por autorizar</option><option value="AUTORIZADA">Autorizadas</option><option value="SURTIDA_PARCIAL">Surtidas parcialmente</option><option value="EN_SURTIDO">En surtimiento</option><option value="SURTIDA">Despachadas</option><option value="RECIBIDA">Recibidas</option><option value="RECHAZADA">Rechazadas</option><option value="CANCELADA">Canceladas</option><option value="TODAS">Todas</option></select></label><div class="iv-botones"><button id="bs-actualizar" type="submit">Actualizar solicitudes</button></div></form>
+<p id="bs-mensaje" class="aviso" role="status" aria-live="polite">Entra al almacén para consultar las solicitudes.</p>
+<div id="bs-listado" hidden><div class="iv-tabla"><table><caption class="nota" style="text-align:left;padding:12px">Primero se muestran las urgentes; después, las más antiguas.</caption><thead><tr><th scope="col">Solicitud</th><th scope="col">Área</th><th scope="col">Prioridad</th><th scope="col">Estado</th><th scope="col">Artículos</th><th scope="col">Acción</th></tr></thead><tbody id="bs-filas"></tbody></table></div><div class="iv-paginacion"><span id="bs-pagina"></span><div><button id="bs-anterior" type="button" class="secundario">Anterior</button><button id="bs-siguiente" type="button" class="secundario">Siguiente</button></div></div></div>
+<section id="bs-detalle" class="bs-detalle" hidden aria-labelledby="bs-folio"><div class="bs-cabecera"><div><p class="nota">Detalle de solicitud</p><h2 id="bs-folio"></h2></div><button id="bs-cerrar" class="secundario" type="button">Cerrar detalle</button></div><p id="bs-descripcion"></p><p id="bs-fechas" class="nota"></p><p id="bs-observacion" class="aviso" hidden></p><p id="bs-accion-mensaje" role="status" aria-live="polite"></p>
+<form id="bs-evaluacion"><div class="iv-tabla"><table><thead><tr><th scope="col">Artículo</th><th scope="col" class="numero">Solicitado</th><th scope="col" class="numero">Autorizado</th><th scope="col" class="numero">Despachado</th><th scope="col" class="numero">Recibido</th><th scope="col" class="numero">Pendiente de despacho</th></tr></thead><tbody id="bs-partidas"></tbody></table></div><p class="nota">Las cantidades se expresan en unidades base. El despacho y el acuse de recepción son pasos distintos.</p><div id="bs-autorizar" hidden><label>Motivo u observaciones<textarea id="bs-motivo" rows="3" maxlength="500" placeholder="Obligatorio para rechazar o autorizar una cantidad menor"></textarea></label><div class="iv-botones"><button id="bs-aprobar" type="submit" value="APROBAR">Autorizar solicitud</button><button id="bs-rechazar" type="submit" value="RECHAZAR" class="secundario" formnovalidate>Rechazar solicitud</button></div></div></form>
+<div id="bs-reservar-zona" hidden><p class="aviso">La autorización permite preparar el surtimiento. Reserva las existencias disponibles antes de registrar la salida.</p><button id="bs-reservar" type="button">Reservar existencias</button></div>
+<section id="bs-comprobantes" hidden><h3>Entregas registradas</h3><ul id="bs-entregas"></ul></section>
+<section id="bs-despacho" hidden>
+ <h3>Despachar insumos reservados</h3>
+ <button id="bs-preparar" type="button">Consultar partidas reservadas</button>
+ <form id="bs-salida" hidden>
+  <p class="nota">Captura solo lo que se entrega ahora. Deja en cero las partidas que quedan pendientes.</p>
+  <div id="bs-lotes"></div>
+  <button id="bs-confirmar-salida" type="submit">Confirmar despacho</button>
+ </form>
+</section>
+</section></section>
+<script>
+(()=>{
+ const get=id=>document.getElementById('bs-'+id),panel=document.getElementById('solicitudes-panel');
+ const numero=new Intl.NumberFormat('es-MX',{maximumFractionDigits:2});
+ const etiquetas={SOLICITADA:'Por autorizar',AUTORIZADA:'Autorizada',EN_SURTIDO:'En surtimiento',SURTIDA:'Despachada',SURTIDA_PARCIAL:'Surtida parcialmente',RECIBIDA:'Recibida',RECHAZADA:'Rechazada',CANCELADA:'Cancelada'};
+ let pagina=1,hayMas=false,solicitud=null,revision=0,listadoAbort,detalleAbort,ocupado=false;
+ const intentosSalida=new Map();
+ let opcionesSalida=[];
+ function token(){return document.getElementById('token').value.trim();}
+ function fecha(v){return v?new Date(v).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'}):'Sin fecha requerida';}
+ function nodo(tag,texto){const x=document.createElement(tag);x.textContent=texto;return x;}
+ async function api(ruta,opciones={}){
+  if(!token())throw new Error('Entra al almacén con el botón de la parte superior.');
+  const r=await fetch(ruta,{...opciones,headers:{Authorization:'Bearer '+token(),...(opciones.body?{'Content-Type':'application/json'}:{})}});
+  const texto=await r.text();let datos;try{datos=texto?JSON.parse(texto):null;}catch{datos=null;}
+  if(!r.ok)throw Object.assign(new Error(r.status===401?'La sesión venció. Vuelve a entrar en Acceso.':r.status===403?'Tu usuario no tiene permiso para esta acción.':r.status===404?'La solicitud no está disponible para tu usuario.':datos?.observacion??datos?.mensaje??'No se pudo completar la operación. Actualiza e intenta nuevamente.'),{estado:r.status});
+  return datos;
+ }
+ function controles(){
+  get('aprobar').disabled=ocupado;get('rechazar').disabled=ocupado;get('reservar').disabled=ocupado;
+  get('cerrar').disabled=ocupado;get('preparar').disabled=ocupado;get('confirmar-salida').disabled=ocupado;
+ }
+ async function cargar(){
+  listadoAbort?.abort();listadoAbort=new AbortController();const actual=listadoAbort;
+  get('listado').hidden=true;
+  if(!token()){get('mensaje').textContent='Entra al almacén para consultar las solicitudes.';return;}
+  get('actualizar').disabled=true;get('mensaje').textContent='Buscando solicitudes…';
+  try{
+   const q=new URLSearchParams({estado:get('estado-filtro').value,q:get('busqueda').value.trim(),pagina,tamano:20});
+   const datos=await api('/api/solicitudes-insumos?'+q,{signal:actual.signal});if(actual!==listadoAbort)return;
+   hayMas=datos.hayMas;get('filas').replaceChildren();
+   for(const s of datos.solicitudes){
+    const tr=document.createElement('tr'),folio=document.createElement('td');folio.append(nodo('strong',s.folio));
+    folio.append(nodo('small',fecha(s.solicitadoEn)));tr.append(folio,nodo('td',s.area),nodo('td',s.prioridad==='URGENTE'?'Urgente':'Normal'),nodo('td',etiquetas[s.estado]??s.estado),nodo('td',s.partidas));
+    const td=document.createElement('td'),boton=nodo('button','Ver solicitud');boton.type='button';boton.className='secundario';boton.disabled=ocupado;boton.setAttribute('aria-label','Ver solicitud '+s.folio);boton.onclick=()=>abrir(s.folio);td.append(boton);tr.append(td);get('filas').append(tr);
+   }
+   get('pagina').textContent='Página '+pagina+' · '+datos.solicitudes.length+' solicitudes';
+   get('anterior').disabled=pagina===1;get('siguiente').disabled=!hayMas;
+   get('mensaje').textContent=datos.solicitudes.length?'Selecciona una solicitud para revisar sus artículos y continuar.':'No hay solicitudes con estos filtros. Prueba con Todas o cambia la búsqueda.';
+   get('listado').hidden=!datos.solicitudes.length&&pagina===1;
+  }catch(e){if(e.name!=='AbortError')get('mensaje').textContent=e.message;}
+  finally{if(actual===listadoAbort)get('actualizar').disabled=false;}
+ }
+ function dibujar(s){
+  solicitud=s;get('detalle').hidden=false;get('folio').textContent=s.folio;
+  get('descripcion').textContent=s.area+' · '+(etiquetas[s.estado]??s.estado)+' · '+(s.prioridad==='URGENTE'?'Urgente':'Normal');
+  get('fechas').textContent='Solicitada: '+fecha(s.solicitadoEn)+' · Requerida: '+fecha(s.requeridaPara);
+  get('observacion').hidden=!s.observacion;get('observacion').textContent=s.observacion??'';
+  get('partidas').replaceChildren();get('motivo').value='';
+  for(const p of s.partidas){
+   const tr=document.createElement('tr'),articulo=document.createElement('td');articulo.append(nodo('strong',p.nombre??p.clave));articulo.append(nodo('small',p.clave+' · '+p.unidadBase));
+   if(p.clavePresentacion)articulo.append(nodo('small',p.empaquesSolicitados+' × '+p.clavePresentacion+' ('+p.unidadesPorEmpaque+' unidades por empaque)'));
+   tr.append(articulo);const pedida=nodo('td',numero.format(p.solicitada));pedida.className='numero';tr.append(pedida);
+   const autorizada=document.createElement('td');autorizada.className='numero';
+   if(s.estado==='SOLICITADA'){
+    const input=document.createElement('input');input.type='number';input.min=0;input.max=p.solicitada;input.step='0.01';input.value=p.solicitada;input.required=true;input.dataset.clave=p.clave;input.setAttribute('aria-label','Cantidad autorizada de '+(p.nombre??p.clave));autorizada.append(input);
+   }else autorizada.textContent=numero.format(p.aprobada??0);
+   tr.append(autorizada);
+   for(const v of [p.despachada,p.entregada,s.estado==='SOLICITADA'?null:p.pendiente]){const td=nodo('td',v==null?'Por autorizar':numero.format(v));td.className='numero';tr.append(td);}
+   get('partidas').append(tr);
+  }
+  get('autorizar').hidden=s.estado!=='SOLICITADA';
+  get('reservar-zona').hidden=!['AUTORIZADA','EN_SURTIDO','SURTIDA_PARCIAL'].includes(s.estado)||!s.partidas.some(p=>p.pendiente>0);
+  get('despacho').hidden=get('reservar-zona').hidden;
+  get('salida').hidden=true;
+  get('entregas').replaceChildren();get('comprobantes').hidden=!s.comprobantes.length;
+  for(const c of s.comprobantes)get('entregas').append(nodo('li',c.folio+' · Despacho: '+fecha(c.despachadoEn)+(c.recibidoEn?' · Recepción: '+fecha(c.recibidoEn):' · Acuse pendiente')));
+ }
+ async function abrir(folio){
+  if(ocupado)return;
+  const actual=++revision;detalleAbort?.abort();detalleAbort=new AbortController();
+  get('detalle').hidden=true;get('mensaje').textContent='Abriendo solicitud…';
+  try{
+   const s=await api('/api/solicitudes-insumos/'+encodeURIComponent(folio)+'/seguimiento',{signal:detalleAbort.signal});if(actual!==revision)return;
+   dibujar(s);get('accion-mensaje').textContent='';get('mensaje').textContent='Solicitud abierta.';get('detalle').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){if(e.name!=='AbortError')get('mensaje').textContent=e.message;}
+ }
+ get('evaluacion').onsubmit=async e=>{
+  e.preventDefault();if(ocupado||!solicitud)return;
+  const decision=e.submitter?.value;if(!['APROBAR','RECHAZAR'].includes(decision))return;
+  const motivo=get('motivo').value.trim();
+  const partidas=[...get('partidas').querySelectorAll('input')].map(x=>({clave:x.dataset.clave,cantidadAutorizada:Number(x.value),motivo:motivo||null}));
+  if((decision==='RECHAZAR'||partidas.some(p=>p.cantidadAutorizada<solicitud.partidas.find(x=>x.clave===p.clave).solicitada))&&!motivo){get('accion-mensaje').textContent='Escribe un motivo para el rechazo o la autorización parcial.';get('motivo').focus();return;}
+  if(!confirm((decision==='APROBAR'?'¿Autorizar':'¿Rechazar')+' la solicitud '+solicitud.folio+'?'))return;
+  const referencia=solicitud,version=revision;
+  ocupado=true;controles();get('accion-mensaje').textContent='Guardando decisión…';
+  try{
+   await api('/api/solicitudes-insumos/'+referencia.solicitudId+'/evaluacion',{method:'PATCH',body:JSON.stringify({decision,motivoGeneral:motivo||null,partidas:decision==='APROBAR'?partidas:null})});
+   if(version!==revision)return;
+   const folio=referencia.folio,esperado=decision==='APROBAR'?'AUTORIZADA':'RECHAZADA';let actualizada=false;
+   for(let i=0;i<10;i++){
+    const s=await api('/api/solicitudes-insumos/'+encodeURIComponent(folio)+'/seguimiento');
+    if(version!==revision)return;
+    if(s.estado===esperado){dibujar(s);actualizada=true;break;}await new Promise(r=>setTimeout(r,200));
+   }
+   if(!actualizada){get('autorizar').hidden=true;get('accion-mensaje').textContent='Decisión guardada. Actualiza la bandeja en unos segundos para ver el nuevo estado.';}
+   else get('accion-mensaje').textContent=decision==='APROBAR'?'Solicitud autorizada. Ya puedes reservar existencias.':'Solicitud rechazada con su motivo registrado.';
+   await cargar();
+  }catch(error){if(version===revision)get('accion-mensaje').textContent=error.message+' Actualiza el detalle antes de volver a decidir.';}
+  finally{ocupado=false;controles();get('filas').querySelectorAll('button').forEach(b=>b.disabled=false);}
+ };
+ get('reservar').onclick=async()=>{
+  if(ocupado||!solicitud)return;const referencia=solicitud,version=revision;ocupado=true;controles();get('accion-mensaje').textContent='Reservando existencias…';
+  try{
+   const r=await api('/api/solicitudes-insumos/'+referencia.solicitudId+'/reservas',{method:'POST'});
+   if(version!==revision)return;
+   get('accion-mensaje').textContent=r.puedeReservar?'Reserva actualizada. '+r.partidas.filter(p=>p.pendiente>0).length+' partidas tienen cantidades pendientes.':'No se aplicó una reserva. Revisa la fecha requerida y vuelve a consultar.';
+  }catch(e){if(version===revision)get('accion-mensaje').textContent=e.message;}
+  finally{ocupado=false;controles();}
+ };
+ get('preparar').onclick=async()=>{
+  if(ocupado||!solicitud)return;
+  const version=revision, referencia=solicitud;
+  ocupado=true;controles();
+  get('salida').hidden=true;
+  get('accion-mensaje').textContent='Consultando partidas reservadas…';
+  try{
+   opcionesSalida=await api('/api/solicitudes-insumos/'+referencia.solicitudId+'/salidas/preparacion');
+   if(version!==revision)return;
+   get('lotes').replaceChildren();
+   for(const partida of opcionesSalida){
+    const unidad=partida.presentacion??'unidades base';
+    const detalle=[partida.articulo,partida.ubicacion,partida.lote?'Lote '+partida.lote:null,
+     partida.caducidad?'Caduca '+partida.caducidad:null,
+     'Máximo '+numero.format(partida.maximo)+' '+unidad].filter(Boolean).join(' · ');
+    const etiqueta=nodo('label',detalle), input=document.createElement('input');
+    input.type='number';input.min=0;input.max=partida.maximo;input.step=partida.presentacionId?'1':'0.01';input.value=0;
+    etiqueta.append(input);get('lotes').append(etiqueta);
+   }
+   const intento=intentosSalida.get(referencia.solicitudId);
+   if(intento){
+    const previas=new Map(intento.lineas.map(l=>[l.existenciaId,l.cantidad]));
+    for(const [indice,input] of [...get('lotes').querySelectorAll('input')].entries())
+     input.value=previas.get(opcionesSalida[indice].existenciaId)??0;
+   }
+   get('salida').hidden=opcionesSalida.length===0&&!intento;
+   get('confirmar-salida').textContent=intento?'Reintentar confirmación':'Confirmar despacho';
+   for(const input of get('lotes').querySelectorAll('input'))input.disabled=Boolean(intento);
+   get('accion-mensaje').textContent=intento?'Hay un despacho pendiente de confirmación. El reintento usa la misma operación.':
+    opcionesSalida.length?'Revisa el lote y captura la cantidad física entregada.':'No hay partidas con reserva vigente listas para despachar.';
+  }catch(error){if(version===revision)get('accion-mensaje').textContent=error.message;}
+  finally{ocupado=false;controles();}
+ };
+ get('salida').onsubmit=async evento=>{
+  evento.preventDefault();
+  if(ocupado||!solicitud)return;
+  const referencia=solicitud, version=revision, id=referencia.solicitudId;
+  let intento=intentosSalida.get(id);
+  if(!intento){
+   const lineas=[...get('lotes').querySelectorAll('input')].map((input,indice)=>({
+    existenciaId:opcionesSalida[indice].existenciaId,cantidad:Number(input.value),
+    presentacionId:opcionesSalida[indice].presentacionId
+   })).filter(linea=>linea.cantidad>0);
+   if(!lineas.length){get('accion-mensaje').textContent='Captura una cantidad mayor que cero.';return;}
+   if(!confirm('¿Confirmar la salida para '+referencia.folio+'?'))return;
+   intento={operacionId:crypto.randomUUID(),lineas};
+   intentosSalida.set(id,intento);
+  }
+  ocupado=true;controles();
+  const mensaje=get('accion-mensaje');
+  let comprobante;
+  try{
+   comprobante=await api('/api/solicitudes-insumos/'+id+'/salidas',{method:'POST',body:JSON.stringify(intento)});
+   intentosSalida.delete(id);
+  }catch(error){
+   if(error.estado>=400&&error.estado<500)intentosSalida.delete(id);
+   if(version===revision){
+    mensaje.textContent=error.message+(intentosSalida.has(id)?' Reintenta para verificar la misma salida.':' Consulta de nuevo las partidas reservadas.');
+    if(intentosSalida.has(id)){
+     get('confirmar-salida').textContent='Reintentar confirmación';
+     for(const input of get('lotes').querySelectorAll('input'))input.disabled=true;
+    }else get('salida').hidden=true;
+   }
+  }finally{ocupado=false;controles();}
+  if(!comprobante||version!==revision)return;
+  get('salida').hidden=true;
+  await abrir(referencia.folio);
+  if(solicitud?.solicitudId===id&&revision===version+1)
+   mensaje.textContent='Despacho confirmado. Comprobante '+comprobante.folio+'.';
+  await cargar();
+ };
+ get('cerrar').onclick=()=>{revision++;detalleAbort?.abort();get('detalle').hidden=true;solicitud=null;};
+ get('filtros').onsubmit=e=>{e.preventDefault();pagina=1;cargar();};
+ get('anterior').onclick=()=>{if(pagina>1){pagina--;cargar();}};
+ get('siguiente').onclick=()=>{if(hayMas){pagina++;cargar();}};
+ document.addEventListener('almacen:solicitudes',()=>cargar());
+ document.addEventListener('almacen:acceso',()=>{revision++;detalleAbort?.abort();solicitud=null;get('detalle').hidden=true;if(!panel.hidden)cargar();});
+})();
+</script>

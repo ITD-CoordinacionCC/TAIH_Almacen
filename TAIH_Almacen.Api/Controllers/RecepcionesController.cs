@@ -22,6 +22,47 @@ public sealed record DatosConfirmacionRecepcion(Guid OperacionId);
 [Route("api/recepciones")]
 public sealed class RecepcionesController(ISender mediador) : ControllerBase
 {
+
+    [HttpGet("catalogo/{tipo}")]
+    public async Task<IActionResult> BuscarCatalogo(string tipo, [FromQuery] string? q,
+        [FromServices] NpgsqlDataSource lectura, CancellationToken cancellationToken)
+    {
+        var consulta = tipo switch
+        {
+            "proveedores" => "SELECT id, razon_social, rfc FROM almacen.proveedor WHERE activo",
+            "articulos" => "SELECT id, nombre, clave FROM almacen.articulo WHERE activo",
+            "ubicaciones" => "SELECT id, concat_ws(' · ', clave, almacen, descripcion), clave FROM almacen.ubicacion WHERE activo",
+            _ => null
+        };
+        if (consulta is null) return NotFound();
+
+        q = q?.Trim() ?? "";
+        if (q.Length > 100) return BadRequest("Usa hasta 100 caracteres para buscar.");
+
+        await using var comando = lectura.CreateCommand($"""
+            SELECT id, nombre, clave
+            FROM ({consulta}) AS catalogo(id, nombre, clave)
+            WHERE strpos(lower(nombre), lower(@q)) > 0
+               OR strpos(lower(clave), lower(@q)) > 0
+               OR @q = ''
+            ORDER BY nombre, id
+            LIMIT 31
+            """);
+        comando.Parameters.AddWithValue("q", q);
+
+        var opciones = new List<object>();
+        await using var lector = await comando.ExecuteReaderAsync(cancellationToken);
+        while (await lector.ReadAsync(cancellationToken))
+            opciones.Add(new
+            {
+                id = lector.GetGuid(0),
+                nombre = lector.GetString(1),
+                clave = lector.IsDBNull(2) ? null : lector.GetString(2)
+            });
+
+        return Ok(new { opciones = opciones.Take(30), hayMas = opciones.Count > 30 });
+    }
+
     [HttpPost("transferencias/{transferenciaId:guid}")]
     public async Task<IActionResult> ImportarTransferencia(Guid transferenciaId, DatosTraslado datos, CancellationToken cancelacion)
     {

@@ -15,14 +15,23 @@ public sealed record DevolucionEquipo(Guid OperacionId, IReadOnlyList<PiezaDevue
 public sealed record CancelacionEquipo(Guid OperacionId, string Motivo);
 public sealed record PiezaPrestada(Guid EquipoId, string NumeroInventario, string ClaveEquipo,
     DateTimeOffset? EntregadoEn, DateTimeOffset FechaPrevistaDevolucion, DateTimeOffset? DevueltoEn,
-    string? CondicionDevolucion);
+    string? CondicionDevolucion)
+{
+    public ReceptorEquipo? ReceptorReal { get; init; }
+}
 public sealed record SeguimientoPartidaEquipo(string ClaveEquipo, int Solicitada, int Autorizada,
-    int Entregada, int Pendiente, int Devuelta);
+    int Entregada, int Pendiente, int Devuelta)
+{
+    public string? Nombre { get; init; }
+}
 public sealed record ReservaPiezaEquipo(Guid EquipoId,string NumeroInventario,string ClaveEquipo);
 public sealed record SeguimientoEquipo(Guid SolicitudId, string FolioSolicitud, string FolioReferencia,
     Guid PacienteUuid, string Estado, string? Motivo, DateTimeOffset FechaRequerida,
     IReadOnlyList<SeguimientoPartidaEquipo> Partidas, IReadOnlyList<PiezaPrestada> Equipos,
-    IReadOnlyList<ReservaPiezaEquipo> Reservas);
+    IReadOnlyList<ReservaPiezaEquipo> Reservas)
+{
+    public ReceptorEquipo? ReceptorPrevisto { get; init; }
+}
 public sealed record CreacionEquipo(SeguimientoEquipo Solicitud, bool Creada);
 public sealed class PrestamoEquipoException(string mensaje, int estado = 409) : Exception(mensaje)
 {

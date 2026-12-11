@@ -25,6 +25,8 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("CancelarEquipo",p=>p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.equipos.cancelar"));
 builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Equipos.IPrestamosEquipo>(sp=>
     new PrestamosEquipo(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Equipos.ILecturaBandejaEquipos>(sp=>
+    new LecturaBandejaEquipos(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddControllers(options => options.Filters.Add<IdentificadoresRegistro>());
 builder.Services.AddRazorPages().AddApplicationPart(typeof(TAIH_Almacen.Web.Campo).Assembly);
 builder.Services.AddHostedService<EvaluadorInsumosUrgencias>();
@@ -160,6 +162,9 @@ builder.Services.AddAuthentication("Bearer").AddJwtBearer(opciones =>
 });
 builder.Services.AddAuthorizationBuilder().AddPolicy("ConsultarInventario",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.inventario.leer"));
+builder.Services.AddAuthorizationBuilder().AddPolicy("BuscarCatalogoInventario",
+    policy => policy.RequireAuthenticatedUser().RequireClaim("permiso",
+        "almacen.inventario.leer", "almacen.catalogo.leer", "almacen.solicitudes.crear"));
 builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarUbicaciones",
     policy => policy.RequireAuthenticatedUser().RequireClaim("permiso", "almacen.ubicaciones.gestionar"));
 builder.Services.AddAuthorizationBuilder().AddPolicy("GestionarRecepcion",
@@ -291,6 +296,8 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("ConsultarSeguimientoSolici
         "almacen.solicitudes.seguimiento", "almacen.solicitudes.seguimiento.global"));
 builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Consultas.ILecturaSeguimientoSolicitud,
     LecturaSeguimientoSolicitud>();
+builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Consultas.ILecturaBandejaSolicitudes,
+    LecturaBandejaSolicitudes>();
 
 builder.Services.AddScoped<TAIH_Almacen.Api.Presenters.CasosUso.Surtimiento.Consultas.ILecturaComprobanteSolicitud,
     LecturaComprobanteSolicitud>();
