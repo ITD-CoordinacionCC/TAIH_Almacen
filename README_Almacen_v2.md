@@ -1,5 +1,18 @@
 # Almacén v2 con PostgreSQL principal y réplica
 
+## Acuerdos para el equipo
+
+- Ambos archivos Compose usan PostgreSQL 15. `compose.yaml` y
+  `compose.almacen-v2.yaml` tienen volúmenes separados, pero comparten los
+  puertos predeterminados 55432 y 55433. Ejecuta solo uno a la vez o cambia
+  los puertos del entorno v2.
+- Cada integrante configura sus propias contraseñas locales usando
+  `almacen-v2.env.example` como guía. No compartas ni subas `.env`.
+- La migración `003_recepcion_v2.sql` se probó en una base temporal. Revisen
+  su contenido y acuerden el procedimiento antes de aplicarla a una base con
+  datos.
+- Conserva los volúmenes si necesitas los datos: evita `docker compose down -v`.
+
 Configuración para desarrollo local. Docker crea dos volúmenes bajo el nombre de proyecto de Compose. La primaria inicializa la base `hsp_almacen` y carga el
 esquema v2. La réplica arranca de una copia física de la primaria y recibe sus
 cambios por streaming. El Compose anterior y sus volúmenes se conservan.
@@ -91,9 +104,13 @@ Si la fila aún no aparece, repite la consulta tras unos segundos.
 ## CU-35 con inventario v2
 
 La API usa el modelo `V2` por defecto para CU-35. Cada base v2 corresponde
-a una sola unidad medica; antes de iniciar la API, configura
-`Inventario__UnidadMedica` con la clave real de esa unidad. La consulta exige
-la misma clave en el parametro `unidad` y rechaza otra unidad. No compartir
+a una sola unidad medica. Para probar localmente, configura la unidad como
+`UNIDAD-PRUEBA` en la API y consulta
+`GET /api/inventario?unidad=UNIDAD-PRUEBA&almacen=CENTRAL`.
+`TAIH_Almacen.Api/appsettings.Development.json` establece esa unidad para el
+entorno Development; también puedes definir `Inventario__UnidadMedica`.
+En otros entornos usa la clave real de la unidad. La consulta exige la misma
+clave en el parametro `unidad` y rechaza otra unidad. No compartir
 una base entre unidades bajo esta configuracion.
 
 La consulta lee `v_existencia_disponible` en la replica. `fisico` es el saldo
