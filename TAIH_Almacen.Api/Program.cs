@@ -16,7 +16,7 @@ using TAIH_Almacen.Api.Presenters.CasosUso.Contingencia;
 using TAIH_Almacen.Api.Presenters.CasosUso.Integraciones;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddControllers();
+builder.Services.AddControllers(options => options.Filters.Add<IdentificadoresRegistro>());
 builder.Services.AddRazorPages().AddApplicationPart(typeof(TAIH_Almacen.Web.Campo).Assembly);
 builder.Services.AddHostedService<EvaluadorInsumosUrgencias>();
 builder.Services.AddScoped<IAlertasUrgencias>(sp => new AlertasUrgencias(

@@ -22,6 +22,17 @@ public sealed class FichasConsumoController(ISender mediador) : ControllerBase
         => Escribir(id, actor => new GuardarFicha(id,datos.TipoAtencionId,datos.Unidad,datos.VigenteDesde!.Value,
             datos.Criticos,datos.Consumos,actor),cancellationToken);
 
+    [HttpPost]
+    [Authorize(Policy = "ConfigurarConsumo")]
+    public async Task<IActionResult> Crear(Borrador datos,
+        [Microsoft.Extensions.DependencyInjection.FromKeyedServices("principal")] Npgsql.NpgsqlDataSource principal,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = principal.CreateCommand("SELECT gen_random_uuid()");
+        var id = (Guid)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+        return await Guardar(id, datos, cancellationToken);
+    }
+
     [HttpPut("{id:guid}/aprobacion")]
     [Authorize(Policy = "AprobarConsumo")]
     public Task<IActionResult> Aprobar(Guid id, Aprobacion datos, CancellationToken cancellationToken)

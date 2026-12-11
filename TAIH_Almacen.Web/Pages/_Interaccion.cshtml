@@ -23,7 +23,9 @@ function campo(parent,name,t,required,body){
  if(t.clase==='objeto'||t.clase==='lista'){
   const box=el('fieldset');box.append(el('legend',titulo(name)));parent.append(box);
   if(t.clase==='objeto'){
-   const props=t.campos.map(p=>[p.nombre,campo(box,p.nombre,p.tipo,p.obligatorio,true)]);
+
+   const altaAutomatica=['ExcepcionesEntrega.Registrar','OrigenesRecepcion.Registrar','InventariosFisicos.Planificar','CapturasFisicas.Registrar','InvestigacionesConteo.Ordenar','TramitesCaducidad.Crear'].includes(current.proceso+'.'+current.accion);
+   const props=t.campos.filter(p=>!(altaAutomatica&&p.nombre==='id')).map(p=>[p.nombre,campo(box,p.nombre,p.tipo,p.obligatorio,true)]);
    return ()=>Object.fromEntries(props.map(([k,read])=>[k,read()]).filter(([,v])=>v!==undefined));
   }
   const filas=new Map();const add=el('button','Agregar elemento');add.type='button';box.append(add);

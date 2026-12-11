@@ -24,11 +24,20 @@ public sealed class ImportarTransferenciaHandler(IEscrituraRecepciones recepcion
 
 public interface IEscrituraRecepciones
 {
+    Task<RecepcionRegistrada> RegistrarAutomaticamente(RegistrarRecepcion comando, CancellationToken cancelacion);
     Task<Guid> Importar(ImportarTransferencia comando, CancellationToken cancelacion);
     Task<Guid> Registrar(RegistrarRecepcion comando, CancellationToken cancelacion);
     Task Dictaminar(RegistrarDictamen comando, CancellationToken cancelacion);
     Task Validar(ValidarRecepcion comando, CancellationToken cancelacion);
     Task<Guid> Confirmar(ConfirmarRecepcion comando, CancellationToken cancelacion);
+}
+public sealed record RecepcionRegistrada(Guid Id, IReadOnlyList<Guid> Partidas);
+public sealed record RegistrarRecepcionAutomatica(RegistrarRecepcion Datos) : IRequest<RecepcionRegistrada>;
+public sealed class RegistrarRecepcionAutomaticaHandler(IEscrituraRecepciones recepciones)
+    : IRequestHandler<RegistrarRecepcionAutomatica, RecepcionRegistrada>
+{
+    public Task<RecepcionRegistrada> Handle(RegistrarRecepcionAutomatica request, CancellationToken cancellationToken)
+        => recepciones.RegistrarAutomaticamente(request.Datos, cancellationToken);
 }
 public sealed class ValidarRecepcionHandler(IEscrituraRecepciones recepciones) : IRequestHandler<ValidarRecepcion>
 {

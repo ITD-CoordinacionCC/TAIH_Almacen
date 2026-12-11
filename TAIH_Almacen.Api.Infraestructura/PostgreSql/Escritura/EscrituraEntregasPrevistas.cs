@@ -16,8 +16,7 @@ public sealed class EscrituraEntregasPrevistas(NpgsqlDataSource principal) : IEs
         await bloqueo.ExecuteNonQueryAsync(cancelacion);
         async Task<Guid> Excepcion(string tipo, string motivo)
         {
-            await using var cmd = new NpgsqlCommand("SELECT almacen.registrar_excepcion_entrega(@id,@referencia,@tipo,@motivo,@datos,NULL)", conexion, tx);
-            cmd.Parameters.AddWithValue("id", Guid.NewGuid());
+            await using var cmd = new NpgsqlCommand("SELECT almacen.registrar_excepcion_entrega(gen_random_uuid(),@referencia,@tipo,@motivo,@datos,NULL)", conexion, tx);
             cmd.Parameters.AddWithValue("referencia", entrada.Referencia);
             cmd.Parameters.AddWithValue("tipo", tipo);
             cmd.Parameters.AddWithValue("motivo", motivo);

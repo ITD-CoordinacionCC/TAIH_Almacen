@@ -68,10 +68,10 @@ public sealed class RecepcionesController(ISender mediador) : ControllerBase
                 p.Lote?.Length > 40 || p.Observaciones?.Length > 300 ||
                 p.Condicion is not ("CORRECTA" or "DANADA" or "CADUCIDAD_CORTA" or "NO_CONFORME" or "DOCUMENTACION_INCOMPLETA")))
             return BadRequest("Datos de recepcion invalidos.");
-        var partidas = datos.Partidas.Select(p => new PartidaRecepcion(Guid.NewGuid(), p.ArticuloId, p.Lote, p.Caducidad, p.Recibida,
+        var partidas = datos.Partidas.Select(p => new PartidaRecepcion(Guid.Empty, p.ArticuloId, p.Lote, p.Caducidad, p.Recibida,
             p.Condicion, p.UbicacionDestinoId, p.Observaciones, p.RequiereAceptacionTecnica)).ToArray();
-        var comando = new RegistrarRecepcion(Guid.NewGuid(), datos.Folio, datos.ProveedorId, datos.Documento, datos.Orden, datos.EntregaId, usuario, partidas);
-        try { var id = await mediador.Send(comando, cancelacion); return StatusCode(201, new { id, partidas = partidas.Select(p => p.Id) }); }
+        var comando = new RegistrarRecepcion(Guid.Empty, datos.Folio, datos.ProveedorId, datos.Documento, datos.Orden, datos.EntregaId, usuario, partidas);
+        try { return StatusCode(201, await mediador.Send(new RegistrarRecepcionAutomatica(comando), cancelacion)); }
         catch (PostgresException ex) when (ex.SqlState == "P0001") { return Conflict(new { mensaje = ex.MessageText }); }
     }
     [HttpPost("{id:guid}/partidas/{detalle:guid}/dictamen")]
