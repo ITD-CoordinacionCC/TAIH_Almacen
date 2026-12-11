@@ -13,4 +13,8 @@
     <ProjectReference Include="../TAIH_Almacen.Api.Presenters/TAIH_Almacen.Api.Presenters.csproj" />
     <ProjectReference Include="../TAIH_Almacen.Api.Infraestructura/TAIH_Almacen.Api.Infraestructura.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TAIH_Almacen.Web\TAIH_Almacen.Web.csproj" />
+  </ItemGroup>
 </Project>

@@ -17,6 +17,10 @@ using TAIH_Almacen.Api.Presenters.CasosUso.Integraciones;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
+builder.Services.AddRazorPages().AddApplicationPart(typeof(TAIH_Almacen.Web.Campo).Assembly);
+builder.Services.AddHostedService<EvaluadorInsumosUrgencias>();
+builder.Services.AddScoped<IAlertasUrgencias>(sp => new AlertasUrgencias(
+    sp.GetRequiredKeyedService<NpgsqlDataSource>("principal"),sp.GetRequiredService<NpgsqlDataSource>()));
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSwaggerGen(options =>
@@ -71,6 +75,11 @@ builder.Services.AddScoped<IRegistroIncidenciasAuditoria>(sp =>
     new RegistroIncidenciasAuditoria(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddScoped<IEscrituraAlertas>(sp => new EscrituraAlertas(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
 builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("ConsultarAlertasUrgencias", p => p.RequireAuthenticatedUser()
+        .RequireClaim("modulo", "URG").RequireRole("SERVICIO", "URG_ENFERMERO", "URG_MEDICO"))
+    .AddPolicy("AcusarAlertasUrgencias", p => p.RequireAuthenticatedUser()
+        .RequireClaim("modulo", "URG").RequireRole("URG_ENFERMERO", "URG_MEDICO")
+        .RequireAssertion(c => !c.User.IsInRole("SERVICIO")))
     .AddPolicy("ConsultarDisponibilidad", p => p.RequireAuthenticatedUser()
         .RequireClaim("permiso", "almacen.disponibilidad.leer").RequireClaim("area_id"))
     .AddPolicy("ConsultarDemanda", p => p.RequireAuthenticatedUser().RequireClaim("permiso","almacen.demanda.leer"))
@@ -104,8 +113,16 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddScoped<ILecturaKardex, LecturaKardex>();
 builder.Services.AddScoped<IEscrituraApertura>(sp =>
     new EscrituraApertura(sp.GetRequiredKeyedService<NpgsqlDataSource>("principal")));
+var accesoLocal = builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("AccesoLocal:Habilitado");
+var emisorLocal = new AccesoLocal();
 builder.Services.AddAuthentication("Bearer").AddJwtBearer(opciones =>
 {
+    if (accesoLocal)
+    {
+        opciones.MapInboundClaims = false;
+        opciones.TokenValidationParameters = emisorLocal.Validacion;
+        return;
+    }
     var seguridad = builder.Configuration["Seguridad:Url"];
     if (string.IsNullOrWhiteSpace(seguridad))
         return;
@@ -335,6 +352,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/salud", () => Results.Ok(new { estado = "disponible" })).AllowAnonymous();
 app.MapControllers();
+app.MapRazorPages();
+if (accesoLocal)
+    app.MapPost("/desarrollo/acceso", emisorLocal.Crear);
 await app.RunAsync();
 
 public partial class Program
