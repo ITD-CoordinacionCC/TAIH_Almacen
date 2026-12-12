@@ -127,7 +127,7 @@ de entorno que mantienen la API de integración. Añada a ese entorno local:
 
 | Variable | Valor |
 |---|---|
-| QX_CLIENT_ID | Identificador exacto de la cuenta dedicada emitida por SEG |
+| QX_CLIENT_ID | Identificador de la cuenta de servicio emitida por SEG. Valor predeterminado de Compose: `qx-web`. |
 | QX_MODULO | Valor predeterminado QX |
 | QX_AREA_ID | Valor predeterminado 00000000-0000-4000-8000-000000005107 |
 | QX_SOLICITANTE_ID | UUID interno estable que Almacén asigna a esa cuenta para auditoría |
@@ -252,3 +252,4 @@ tabletas, un lote vigente y la presentación `CAJA-30` para `010000104200`.
 Usar cuentas o tokens locales de prueba en la demostración. Para reservar
 se requiere `almacen.solicitudes.reservar` y para despachar
 `almacen.solicitudes.despachar`.
+Para la revisi?n local, Quir?fano solicita reposici?n y puede consultar el seguimiento por folio. El acuse queda fuera de su recorrido. Quir?fano conserva el folio de cirug?a en su m?dulo, asociado con el `borradorId` y el folio devuelto por Almac?n.
