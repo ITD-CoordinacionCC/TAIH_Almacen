@@ -1,0 +1,151 @@
+﻿@inject Microsoft.Extensions.Configuration.IConfiguration Configuracion
+<section id="reabasto-panel" data-unidad="@Configuracion["Inventario:UnidadMedica"]" hidden>
+ <form id="ra-buscar">
+  <label>Clave del insumo<input id="ra-clave" required maxlength="30" placeholder="Ej. DEMO-REA-GASA"></label>
+  <label><input id="ra-entradas" type="checkbox" checked> Considerar entregas previstas</label>
+  <button>Consultar faltante</button>
+ </form>
+ <p id="ra-saldo"></p>
+ <button id="ra-proponer" type="button" hidden>Generar propuesta de reposición</button>
+ <p id="ra-propuesta"></p>
+ <form id="ra-solicitar" hidden>
+  <label>Plazo de respuesta (hora local)<input id="ra-plazo" type="datetime-local" required step="1"></label>
+  <button>Crear solicitud de reabasto</button>
+ </form>
+ <form id="ra-seguir">
+  <label>Folio de reabasto<input id="ra-folio" required placeholder="REA-…"></label>
+  <button>Consultar seguimiento e inventario</button>
+ </form>
+ <section id="ra-detalle" hidden>
+  <h2 id="ra-titulo"></h2><p id="ra-resumen"></p><p id="ra-inventario"></p>
+  <ul id="ra-historial"></ul>
+  <form id="ra-responder" hidden>
+   <h3>Registrar respuesta simulada de Compras</h3>
+   <p>La existencia aumenta al confirmar la entrada de las piezas aceptadas.</p>
+   <label>Respuesta<select id="ra-tipo"><option>CONFIRMADA</option><option>RECHAZADA</option><option>SIN_RESPUESTA</option></select></label>
+   <label>Referencia simulada<input id="ra-referencia" maxlength="120"></label>
+   <label>Cantidad confirmada total<input id="ra-cantidad" type="number" min="0.01" step="0.01"></label>
+   <label>Motivo<input id="ra-motivo" maxlength="500"></label>
+   <button>Guardar respuesta simulada</button>
+  </form>
+  <button id="ra-recibir" type="button" hidden>Registrar recepción de este reabasto</button>
+ </section>
+ <p id="ra-aviso" class="aviso" role="status" aria-live="polite"></p>
+</section>
+<script>
+(()=>{
+ const get=id=>document.getElementById('ra-'+id);
+ const panel=document.getElementById('reabasto-panel');
+ const unidad=new URLSearchParams({unidad:panel.dataset.unidad});
+ const base='/api/reabasto', solicitudes=base+'/solicitudes';
+ let evaluacion, propuesta, ficha, intento, ocupado=false, version=0;
+ const iniciales=new Map();
+ const puede=(proceso,metodo)=>window.almacenPuede?.(proceso,metodo);
+ const aviso=texto=>{get('aviso').textContent=texto;};
+ function limpiarPropuesta(){
+  evaluacion=null;propuesta=null;get('saldo').textContent='';get('propuesta').textContent='';
+  get('proponer').hidden=true;get('solicitar').hidden=true;
+ }
+ function limpiarFicha(){ficha=null;get('detalle').hidden=true;}
+ get('clave').oninput=get('entradas').onchange=limpiarPropuesta;
+ get('folio').oninput=limpiarFicha;
+ document.addEventListener('almacen:acceso',()=>{
+  version++;limpiarPropuesta();limpiarFicha();intento=null;iniciales.clear();get('folio').value='';aviso('');
+ });
+ async function api(ruta,method='GET',datos){
+  const actual=version;
+  const headers={Authorization:'Bearer '+document.getElementById('token').value.trim()};
+  if(datos)headers['Content-Type']='application/json';
+  const r=await fetch(ruta,{method,headers,body:datos?JSON.stringify(datos):undefined});
+  const texto=await r.text();
+  if(actual!==version)throw new Error('La sesión cambió.');
+  if(!r.ok)throw new Error(r.status===403?'Tu cuenta carece de permiso para esta operación.':
+   r.status===404?'Registro aún no disponible. Verifica el folio y vuelve a consultar.':texto||'Error '+r.status);
+  return JSON.parse(texto);
+ }
+ function accion(control,fn){
+  const elemento=get(control);
+  elemento.addEventListener(elemento.tagName==='FORM'?'submit':'click',async e=>{
+   e.preventDefault();if(ocupado)return;ocupado=true;panel.inert=true;aviso('Procesando…');
+   try{await fn();}catch(error){aviso(error.message);}finally{panel.inert=false;ocupado=false;}
+  });
+ }
+ function consulta(clave){
+  const q=new URLSearchParams(unidad);
+  q.set('considerarEntradas',get('entradas').checked);
+  if(clave)q.set('clave',clave);
+  return q;
+ }
+ accion('buscar',async()=>{
+  limpiarPropuesta();limpiarFicha();
+  const filas=await api(base+'/desabasto?'+consulta(get('clave').value.trim()));
+  evaluacion=filas[0];
+  if(!evaluacion){aviso('Sin registros para esta clave.');return;}
+  const e=evaluacion;
+  get('saldo').textContent=e.clave+' · Disponible: '+e.libre+' '+e.unidadMedida+' · Punto de reorden: '+e.puntoReorden+' · Reposición sugerida: '+(e.cantidadSugerida??0);
+  get('proponer').hidden=!e.bajoReorden||!puede('Reabasto','POST');
+  aviso(e.bajoReorden?'El insumo está bajo el punto de reorden.':'El saldo cubre el punto de reorden.');
+ });
+ accion('proponer',async()=>{
+  propuesta=await api(base+'/propuestas/'+encodeURIComponent(evaluacion.clave)+'?'+consulta(),'POST');
+  if(!propuesta.alertaId){limpiarPropuesta();aviso('El saldo cambió. Consulta de nuevo.');return;}
+  get('proponer').hidden=true;
+  get('propuesta').textContent='Propuesta para '+evaluacion.clave+': '+propuesta.cantidadSugerida+' '+evaluacion.unidadMedida;
+  get('solicitar').hidden=!puede('SolicitudesReabasto','PUT');
+  const fecha=new Date(Date.now()+3600000);
+  get('plazo').value=new Date(fecha.getTime()-fecha.getTimezoneOffset()*60000).toISOString().slice(0,19);
+  aviso(get('solicitar').hidden?'Propuesta disponible para el supervisor.':'Revisa el plazo y crea la solicitud.');
+ });
+ accion('solicitar',async()=>{
+  const datos={canal:'Compras simuladas',limiteRespuesta:new Date(get('plazo').value).toISOString()};
+  const r=await api(solicitudes+'/por-propuesta/'+propuesta.alertaId+'?'+unidad,'PUT',datos);
+  get('folio').value=r.folio;get('solicitar').hidden=true;limpiarFicha();
+  aviso('Solicitud creada. Folio '+r.folio+'. Consulta el seguimiento.');
+ });
+ function campos(){
+  const si=get('tipo').value==='CONFIRMADA',sin=get('tipo').value==='SIN_RESPUESTA';
+  for(const [campo,visible] of [['cantidad',si],['motivo',!si],['referencia',!sin]]){
+   const input=get(campo);input.parentElement.hidden=!visible;input.required=visible;
+  }
+ }
+ get('tipo').onchange=campos;
+ async function seguimiento(){
+  const folio=get('folio').value.trim();
+  limpiarFicha();
+  ficha=await api(solicitudes+'/'+encodeURIComponent(folio)+'?'+unidad);
+  const f=ficha;
+  get('titulo').textContent=f.folio+' · '+f.respaldo.clave;
+  get('resumen').textContent=f.estado+' · Solicitado: '+f.solicitada+' · Confirmado: '+f.confirmada+' · Recibido: '+f.recibida+' · Pendiente: '+f.pendiente+' · Plazo: '+new Date(f.limiteRespuesta).toLocaleString('es-MX');
+  get('historial').replaceChildren();
+  for(const texto of [...f.historial.map(h=>[h.tipo,h.referencia,h.motivo].filter(Boolean).join(' · ')),...f.entradas.map(e=>'Entrada '+e.folio+' · '+e.cantidad+' unidades')]){
+   const li=document.createElement('li');li.textContent=texto;get('historial').append(li);
+  }
+  get('responder').hidden=!puede('SolicitudesReabasto','PUT')||['RECIBIDA','CANCELADA'].includes(f.estado);
+  get('cantidad').max=f.solicitada;get('cantidad').value=f.confirmada||f.solicitada;
+  get('recibir').hidden=!puede('Recepciones','POST')||f.confirmada<=f.recibida||!['CONFIRMADA','CONFIRMACION_PARCIAL','RECEPCION_PARCIAL'].includes(f.estado);
+  campos();get('detalle').hidden=false;get('inventario').textContent='';
+  const q=new URLSearchParams(unidad);q.set('almacen','CENTRAL');q.set('clave',f.respaldo.clave);
+  const filas=await api('/api/inventario?'+q);
+  const fisico=filas.reduce((total,x)=>total+x.fisico,0);
+  if(!iniciales.has(folio))iniciales.set(folio,fisico);
+  get('inventario').textContent='Inventario físico en CENTRAL: '+fisico+' · Primera consulta de esta sesión: '+iniciales.get(folio);
+  aviso('Seguimiento actualizado.');
+ }
+ accion('seguir',seguimiento);
+ accion('responder',async()=>{
+  const tipo=get('tipo').value;
+  if(tipo==='SIN_RESPUESTA'&&(Date.now()<Date.parse(ficha.limiteRespuesta)||ficha.historial.length)){
+   aviso('Sin respuesta requiere un plazo vencido y ninguna respuesta anterior.');return;
+  }
+  const datos={tipo,referencia:tipo==='SIN_RESPUESTA'?null:get('referencia').value.trim(),cantidadConfirmada:tipo==='CONFIRMADA'?Number(get('cantidad').value):null,motivo:tipo==='CONFIRMADA'?null:get('motivo').value.trim()};
+  const clave=JSON.stringify([ficha.folio,datos]);
+  if(intento?.clave!==clave)intento={clave,id:crypto.randomUUID()};
+  await api(solicitudes+'/'+encodeURIComponent(ficha.folio)+'/respuestas/'+intento.id+'?'+unidad,'PUT',datos);
+  await seguimiento();aviso('Respuesta simulada registrada. Actualiza el seguimiento si la réplica aún muestra el estado anterior.');
+ });
+ get('recibir').onclick=()=>document.dispatchEvent(new CustomEvent('almacen:recibir-reabasto',{detail:{
+  folio:ficha.folio,clave:ficha.respaldo.clave,articuloId:ficha.respaldo.articulo_id,cantidad:ficha.confirmada-ficha.recibida
+ }}));
+ document.addEventListener('almacen:reabasto',()=>{if(get('folio').value&&!ocupado)get('seguir').requestSubmit();});
+})();
+</script>

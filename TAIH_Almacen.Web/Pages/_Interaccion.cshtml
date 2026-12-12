@@ -105,6 +105,7 @@ $('example').onclick=()=>{
 };
 $('process').onchange=proceso;$('operation').onchange=operation;
 const tareas={
+ 'Reabasto y alertas':['Reabastecer insumos','Consulta el faltante y sigue la reposición hasta su entrada en inventario.'],
  'Inventario':['Consultar existencias','Busca un artículo y revisa lo que está disponible en cada lote y ubicación.'],
  'Recepción':['Recibir mercancía','Registra lo recibido, valida las cantidades y confirma la entrada al almacén.'],
  'Solicitudes y surtimiento':['Atender solicitudes','Autoriza y prepara los insumos solicitados por las áreas del hospital.'],
@@ -114,7 +115,7 @@ const tareas={
 function construirMenu(preferida=tareaActual){
  $('nav-tareas').replaceChildren();$('nav-otras').replaceChildren();
  const anterior=preferida;tareaActual=null;
- for(const id of ['inventario-panel','recepcion-panel','solicitudes-panel','prestamos-panel','mantenimiento-panel'])$(id).hidden=true;
+ for(const id of ['reabasto-panel','inventario-panel','recepcion-panel','solicitudes-panel','prestamos-panel','mantenimiento-panel'])$(id).hidden=true;
  $('herramientas').hidden=true;$('fields').replaceChildren();$('result').replaceChildren();current=null;readers=[];revision++;
  for(const nombre of [...Object.keys(tareas),...Object.keys(grupos).filter(x=>!tareas[x])]){
  const lista=grupos[nombre];
@@ -126,6 +127,8 @@ function construirMenu(preferida=tareaActual){
  $('heading').textContent=tareas[nombre]?.[0]??nombre;
  $('tarea-descripcion').textContent=tareas[nombre]?.[1]??'Consulta las herramientas disponibles para este proceso.';
  $('inventario-panel').hidden=nombre!=='Inventario'||!window.almacenPuede('Inventario','GET');$('recepcion-panel').hidden=nombre!=='Recepción'||!window.almacenPuede('Recepciones','POST');
+ $('reabasto-panel').hidden=nombre!=='Reabasto y alertas'||!window.almacenPuede('Reabasto','GET');
+ if(!$('reabasto-panel').hidden)document.dispatchEvent(new Event('almacen:reabasto'));
  $('solicitudes-panel').hidden=nombre!=='Solicitudes y surtimiento'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/solicitudes-insumos'&&permitida(o));
  $('prestamos-panel').hidden=nombre!=='Préstamos de equipo'||!catalog.some(o=>o.metodo==='GET'&&o.ruta==='api/solicitudes-equipo'&&permitida(o));
  $('mantenimiento-panel').hidden=nombre!=='Mantenimiento'||!catalog.some(o=>o.metodo==='GET'&&['api/reportes-mantenimiento','api/revisiones-equipo'].includes(o.ruta)&&permitida(o));

@@ -128,6 +128,7 @@
   const box=document.createElement('fieldset');
   const legend=document.createElement('legend');legend.textContent='Insumo recibido';box.append(legend);
   const articulo=selector(box,'Artículo','articulos').lista;
+  if(datos.clave)articulo.add(new Option(datos.clave,datos.articuloId));
   articulo.value=datos.articuloId??'';
   const cantidad=campo(box,'Cantidad recibida','number',datos.recibida??'');
   const ubicacion=selector(box,'Ubicación de destino','ubicaciones').lista;
@@ -158,11 +159,21 @@
   recepcion=null;operacion=null;resumen=[];confirmada=false;partidas=[];obtener('lineas').replaceChildren();obtener('revision').replaceChildren();
   obtener('confirmacion').hidden=true;obtener('comprobante').hidden=true;
   obtener('confirmar').disabled=false;obtener('resultado').replaceChildren();
-  obtener('registro').reset();obtener('registro').hidden=false;obtener('validacion').hidden=true;
+  obtener('orden').readOnly=false;obtener('registro').reset();obtener('registro').hidden=false;obtener('validacion').hidden=true;
   obtener('nueva').hidden=true;obtener('demo').disabled=false;
   obtener('demo').onchange();
   obtener('paso').textContent='Paso 1 de 3 · Registrar mercancía';obtener('mensaje').textContent='';agregar();
  }
+ document.addEventListener('almacen:recibir-reabasto',({detail})=>{
+  if(!confirm('¿Preparar la recepción de '+detail.folio+'? Se reemplazará el formulario de recepción abierto.'))return;
+  document.querySelector('[data-tarea="Recepción"]')?.click();
+  obtener('demo').checked=false;
+  reiniciar();
+  obtener('orden').value=detail.folio;obtener('orden').readOnly=true;
+  obtener('lineas').replaceChildren();partidas=[];
+  agregar({articuloId:detail.articuloId,clave:detail.clave,recibida:detail.cantidad});
+  obtener('folio').focus();
+ });
  obtener('agregar').onclick=()=>agregar();
  obtener('nueva').onclick=reiniciar;
  obtener('ejemplo').onclick=()=>{
