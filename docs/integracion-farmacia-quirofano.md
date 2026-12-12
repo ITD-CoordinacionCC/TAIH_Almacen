@@ -89,8 +89,8 @@ Quirófano envía un JWT de servicio en la cabecera Authorization (esquema
 Bearer) y JSON plano con Content-Type application/json a
 `POST /api/solicitudes-insumos`. En la prueba aislada se usa el módulo
 `QX`, una cuenta ficticia `qx-prueba` y un área exclusiva de la prueba.
-Para el entorno compartido, confirmar el módulo del JWT, el client_id y el
-UUID de área, registrar el área activa y configurar la cuenta en
+El módulo acordado es QX. Para el entorno compartido, registrar el área del ejemplo,
+confirmar el client_id con Seguridad y configurar la cuenta en
 `Seguridad:CuentasServicio` con su propio SolicitanteId estable.
 
 Permisos para catálogo, alta y seguimiento: `almacen.catalogo.leer`,
@@ -99,7 +99,7 @@ Permisos para catálogo, alta y seguimiento: `almacen.catalogo.leer`,
 ```json
 {
   "borradorId": "93459f82-88b8-4c1e-bc56-6f7789c9c728",
-  "areaSolicitanteId": "<UUID del área habilitada>",
+  "areaSolicitanteId": "00000000-0000-4000-8000-000000005107",
   "moduloOrigen": "QX",
   "prioridad": "NORMAL",
   "partidas": [{ "clave": "GAS-EST-10X10", "cantidad": 5 }],
@@ -115,8 +115,10 @@ borrador devuelve 409. Las cantidades se expresan en unidades base.
 Almacén autoriza, reserva y registra la salida. Quirófano consulta
 `GET /api/solicitudes-insumos/{folio}/seguimiento` y descarga el comprobante
 con `GET /api/solicitudes-insumos/{folio}/comprobantes/{folioSalida}`.
-Quedan pendientes el responsable del acuse y la decisión sobre consumo por
-cirugía. El despacho ya registra la salida de inventario.
+Quirófano guarda el folio de cirugía asociado al borradorId y al folio de Almacén.
+La respuesta para QX es un objeto JSON plano con id y folio. El consumo por cirugía
+se registra en Quirófano. Almacén ya descontó el material al despacharlo.
+Queda por confirmar quién registra el acuse.
 
 ### Habilitar la cuenta en la instancia compartida
 
@@ -126,8 +128,8 @@ de entorno que mantienen la API de integración. Añada a ese entorno local:
 | Variable | Valor |
 |---|---|
 | QX_CLIENT_ID | Identificador exacto de la cuenta dedicada emitida por SEG |
-| QX_MODULO | Código acordado para el claim de módulo y el cuerpo (QX en pruebas) |
-| QX_AREA_ID | UUID del área de Quirófano |
+| QX_MODULO | Valor predeterminado QX |
+| QX_AREA_ID | Valor predeterminado 00000000-0000-4000-8000-000000005107 |
 | QX_SOLICITANTE_ID | UUID interno estable que Almacén asigna a esa cuenta para auditoría |
 | QX_TEMPORAL | false para SEG. true únicamente para el perfil de desarrollo local |
 

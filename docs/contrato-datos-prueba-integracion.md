@@ -12,7 +12,7 @@ migraciones faltantes. Las identidades y las URL dependen del entorno.
 | Urgencias | `a996c0a7-cef4-4540-a59a-653a49bf41fd` | Provisional acordado, cargado como URG. |
 | Banco de Sangre | `d522db41-1990-42c5-8553-699910a5db0d` | Provisional propuesto para la prueba, cargado como BS. |
 | Piso Hospitalario | `d0f089bf-a9c4-4d96-83b6-87279a7ce151` | Provisional acordado. Alta y vínculo de PH con el código HOS de Seguridad pendientes. |
-| Quirófano | Pendiente | La consulta de catálogo no requiere un UUID de área. |
+| Quirófano | `00000000-0000-4000-8000-000000005107` (QX) | La consulta de catálogo no requiere un UUID de área. |
 
 Ninguno de estos UUID se presenta como oficial. Sustituirlos solo tras
 acordar la transición con el catálogo oficial. Seguridad proporciona los
