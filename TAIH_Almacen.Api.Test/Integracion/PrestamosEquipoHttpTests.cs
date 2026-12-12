@@ -208,6 +208,7 @@ public sealed partial class PrestamosEquipoHttpTests
     private sealed class Escenario : IAsyncDisposable
     {
         public Guid Area {get;}=Guid.NewGuid();public Guid Solicitante {get;}=Guid.NewGuid();
+        public Guid AreaQuirofano { get; } = Guid.NewGuid();
         public Guid AreaPiso {get;}=Guid.NewGuid();
         public Guid Articulo {get;}=Guid.NewGuid();public Guid Zona {get;}=Guid.NewGuid();
         public string Clave=>"SILLA-"+Articulo.ToString("N")[..20];
@@ -223,6 +224,12 @@ public sealed partial class PrestamosEquipoHttpTests
                     ["ConnectionStrings:AlmacenEscritura"]=Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_ESCRITOR"),
                     ["ConnectionStrings:AlmacenLectura"]=Environment.GetEnvironmentVariable("ALMACEN_RECEPCION_TEST_LECTOR"),
                     ["Inventario:UnidadMedica"]="UNIDAD-PRUEBA",
+                    ["Seguridad:CuentasServicio:qx-prueba:Modulo"]="QX",
+                    ["Seguridad:CuentasServicio:qx-prueba:AreaId"]=AreaQuirofano.ToString(),
+                    ["Seguridad:CuentasServicio:qx-prueba:SolicitanteId"]=Guid.NewGuid().ToString(),
+                    ["Seguridad:CuentasServicio:qx-prueba:Permisos:0"]="almacen.solicitudes.crear",
+                    ["Seguridad:CuentasServicio:qx-prueba:Permisos:1"]="almacen.solicitudes.seguimiento",
+                    ["Seguridad:CuentasServicio:qx-prueba:Permisos:2"]="almacen.catalogo.leer",
                     ["Seguridad:CuentasServicio:ts-prueba:Modulo"]="TS",
                     ["Seguridad:CuentasServicio:ts-prueba:ModuloOrigen"]="TS",
                     ["Seguridad:CuentasServicio:ts-prueba:AreaId"]=Area.ToString(),
@@ -290,6 +297,8 @@ public sealed partial class PrestamosEquipoHttpTests
                 claims=[new("iss","hospital-seguridad")];
                 if(servicio=="ts-prueba")
                     claims.AddRange([new("sub","ts-prueba"),new("client_id","ts-prueba"),new("rol","SERVICIO"),new("modulo","TS")]);
+                else if(servicio=="qx-prueba")
+                    claims.AddRange([new("sub","qx-prueba"),new("client_id","qx-prueba"),new("rol","SERVICIO"),new("modulo","QX")]);
                 else if(servicio=="piso-prueba")
                     claims.AddRange([new("sub","piso-prueba"),new("client_id","piso-prueba"),new("rol","SERVICIO"),new("modulo","HOS")]);
                 else

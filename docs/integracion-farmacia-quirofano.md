@@ -83,6 +83,97 @@ Permiso `almacen.solicitudes.recibir` y ámbito del área de destino. Farmacia
 registra la temperatura de arribo en su módulo. Una discrepancia queda en el
 acuse y no genera un movimiento automático.
 
+## Reposición para Quirófano
+
+Quirófano envía un JWT de servicio en la cabecera Authorization (esquema
+Bearer) y JSON plano con Content-Type application/json a
+`POST /api/solicitudes-insumos`. En la prueba aislada se usa el módulo
+`QX`, una cuenta ficticia `qx-prueba` y un área exclusiva de la prueba.
+Para el entorno compartido, confirmar el módulo del JWT, el client_id y el
+UUID de área, registrar el área activa y configurar la cuenta en
+`Seguridad:CuentasServicio` con su propio SolicitanteId estable.
+
+Permisos para catálogo, alta y seguimiento: `almacen.catalogo.leer`,
+`almacen.solicitudes.crear` y `almacen.solicitudes.seguimiento`.
+
+```json
+{
+  "borradorId": "93459f82-88b8-4c1e-bc56-6f7789c9c728",
+  "areaSolicitanteId": "<UUID del área habilitada>",
+  "moduloOrigen": "QX",
+  "prioridad": "NORMAL",
+  "partidas": [{ "clave": "GAS-EST-10X10", "cantidad": 5 }],
+  "requeridaPara": null
+}
+```
+
+Usar un borradorId nuevo por pedido y conservar el mismo UUID y cuerpo
+durante los reintentos. El alta devuelve 201 con id y folio, la repetición
+devuelve 200 con los mismos identificadores y cambiar la cantidad del mismo
+borrador devuelve 409. Las cantidades se expresan en unidades base.
+
+Almacén autoriza, reserva y registra la salida. Quirófano consulta
+`GET /api/solicitudes-insumos/{folio}/seguimiento` y descarga el comprobante
+con `GET /api/solicitudes-insumos/{folio}/comprobantes/{folioSalida}`.
+Quedan pendientes el responsable del acuse y la decisión sobre consumo por
+cirugía. El despacho ya registra la salida de inventario.
+
+### Habilitar la cuenta en la instancia compartida
+
+Desde la raíz del repositorio, use el mismo proyecto Compose y el mismo archivo
+de entorno que mantienen la API de integración. Añada a ese entorno local:
+
+| Variable | Valor |
+|---|---|
+| QX_CLIENT_ID | Identificador exacto de la cuenta dedicada emitida por SEG |
+| QX_MODULO | Código acordado para el claim de módulo y el cuerpo (QX en pruebas) |
+| QX_AREA_ID | UUID del área de Quirófano |
+| QX_SOLICITANTE_ID | UUID interno estable que Almacén asigna a esa cuenta para auditoría |
+| QX_TEMPORAL | false para SEG. true únicamente para el perfil de desarrollo local |
+
+El cliente debe ser distinto de las cuentas de Piso y TS. El secreto de cliente
+lo administra Quirófano para obtener su token de SEG. Almacén solo necesita
+los identificadores anteriores. Si el código en el JWT difiere del código
+operativo acordado, ajuste ModuloOrigen en el complemento y en el cuerpo.
+
+1. En la base de integración elegida ejecute con psql el archivo
+   infra/postgres/v2/habilitar-quirofano.sql, pasando el UUID y el módulo
+   mediante -v area_id=UUID y -v modulo=QX, junto con -v ON_ERROR_STOP=1.
+   El script acepta repetir la configuración del área y rechaza conflictos.
+2. Para usar SEG configure ALMACEN_ACCESO_LOCAL=false y ALMACEN_SEGURIDAD_URL
+   con la URL de Seguridad accesible desde el contenedor. El selector de emisor
+   afecta también a Piso y TS. Coordine esa transición en la instancia común.
+3. Con las variables cargadas, ejecute desde la raíz:
+
+~~~powershell
+docker compose -f compose.almacen-v2.yaml -f compose.aplicacion-local.yaml -f compose.tunel-ts.yaml -f compose.quirofano.yaml up -d --build api frontend acceso-ts
+docker compose -f compose.almacen-v2.yaml -f compose.aplicacion-local.yaml -f compose.tunel-ts.yaml -f compose.quirofano.yaml exec acceso-ts nginx -s reload
+~~~
+
+4. Para una demostración con el emisor de desarrollo, habilite QX_TEMPORAL
+   y solicite por loopback POST /desarrollo/acceso?perfil=quirofano. Use el
+   token de dos horas como Bearer. En modo institucional, Quirófano obtiene
+   el token con su cuenta de servicio en SEG.
+5. Apunte el túnel al proxy en el puerto local 5082. Verifique /salud (200),
+   el alta sin Bearer (401) y, desde el cliente externo, el catálogo y un
+   pedido de prueba con Bearer. Las respuestas dependen del área autorizada.
+
+### Repetir el ensayo aislado
+
+Con Docker Compose que admita !override y el Compose v2 de prueba saludable,
+ejecute desde la raíz (use el nombre de su proyecto de base local):
+
+~~~powershell
+$env:COMPOSE_PROJECT_NAME='almacen-local'
+docker build -t taih-almacen-qx:prueba .
+python scripts/probar_recepcion_pendientes.py --proxy-quirofano
+~~~
+
+El ensayo crea una base temporal y un proxy con puertos de loopback dinámicos,
+usa tokens de desarrollo en memoria y elimina los contenedores del ensayo
+antes de retirar la base. La verificación con el emisor de SEG y la URL
+externa corresponde al ambiente compartido.
+
 ## Catálogo para Quirófano
 
 `GET {ALMACEN_URL}/api/articulos/{claveArticulo}` utiliza

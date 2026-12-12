@@ -83,6 +83,9 @@ try:
  sql(db,semilla_ts)
  assert sql(db,"SELECT bloqueado_revision FROM almacen.equipo_hospitalario WHERE numero_inventario='INV-TS-PRUEBA-001'").stdout.strip()==b't'
  print('Semilla TS repetible sin duplicados ni desbloqueo de equipo usado')
+ if '--proxy-quirofano' in sys.argv:
+  from probar_proxy_quirofano import probar_proxy
+  probar_proxy(db,dc,sql)
  print('Nueve scripts SQL aprobados, incluida actualizacion 017 con datos previos y rechazo de duplicados historicos')
 finally:
  sql('postgres','DROP DATABASE '+db+' WITH (FORCE)')

@@ -1,0 +1,14 @@
+# Complemento opcional de compose.aplicacion-local.yaml y compose.tunel-ts.yaml.
+services:
+  api:
+    environment:
+      - IntegracionQuirofano__Cliente=${QX_CLIENT_ID:?Indica la cuenta de servicio de Quirofano}
+      - IntegracionQuirofano__Modulo=${QX_MODULO:?Indica el modulo}
+      - AccesoLocal__QuirofanoTemporal=${QX_TEMPORAL:-false}
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__Modulo=${QX_MODULO}
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__ModuloOrigen=${QX_MODULO}
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__AreaId=${QX_AREA_ID:?Indica el UUID del area}
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__SolicitanteId=${QX_SOLICITANTE_ID:?Indica el UUID estable de auditoria}
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__Permisos__0=almacen.catalogo.leer
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__Permisos__1=almacen.solicitudes.crear
+      - Seguridad__CuentasServicio__${QX_CLIENT_ID}__Permisos__2=almacen.solicitudes.seguimiento
