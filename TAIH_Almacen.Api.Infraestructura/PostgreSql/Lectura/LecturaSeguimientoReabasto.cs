@@ -6,6 +6,13 @@ namespace TAIH_Almacen.Api.Infraestructura.PostgreSql.Lectura;
 
 public sealed class LecturaSeguimientoReabasto(NpgsqlDataSource replica) : ILecturaSeguimientoReabasto
 {
+    public async Task<JsonElement?> Materiales(string folio, CancellationToken cancellationToken)
+    {
+        await using var cmd = replica.CreateCommand("SELECT to_jsonb(s)::text FROM almacen.seguimiento_materiales s WHERE folio=@folio");
+        cmd.Parameters.AddWithValue("folio", folio);
+        return await cmd.ExecuteScalarAsync(cancellationToken) is string json ? JsonSerializer.Deserialize<JsonElement>(json) : null;
+    }
+
     public async Task<SeguimientoReabasto?> Consultar(string folio, CancellationToken cancellationToken)
     {
         await using var cmd = replica.CreateCommand("""

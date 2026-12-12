@@ -18,6 +18,24 @@ public sealed class SolicitudesReabastoController(ISender mediador, IConfigurati
         [StringLength(120)] string? Referencia, decimal? CantidadConfirmada, [StringLength(500)] string? Motivo);
 
     [Authorize(Policy = "GestionarReabasto")]
+    [HttpPut("materiales/{operacion:guid}")]
+    public async Task<IActionResult> Enviar(Guid operacion, [FromQuery, Required] string unidad,
+        PartidaReabasto[] partidas, CancellationToken cancellationToken)
+    {
+        if (operacion == Guid.Empty || partidas.Length == 0 ||
+            partidas.Any(p => p is null || string.IsNullOrWhiteSpace(p.Clave) || p.Cantidad <= 0 ||
+                p.Cantidad > 9999999999.99m || decimal.Round(p.Cantidad, 2) != p.Cantidad))
+            return BadRequest("Selecciona materiales con cantidades positivas y hasta dos decimales.");
+        if (partidas.DistinctBy(p => p.Clave).Count() != partidas.Length)
+            return BadRequest("Cada material debe aparecer una sola vez.");
+        var escenario = configuracion["Reabasto:EscenarioSimulado"] ?? "TOTAL";
+        if (escenario is not ("TOTAL" or "PARCIAL" or "RECHAZO"))
+            return Problem("El escenario de simulación configurado es inválido.");
+        return await Escribir(unidad, usuario => new EnviarMateriales(operacion, usuario, escenario,
+            partidas.OrderBy(p => p.Clave, StringComparer.Ordinal).ToArray()), cancellationToken);
+    }
+
+    [Authorize(Policy = "GestionarReabasto")]
     [HttpPut("por-propuesta/{propuestaId:guid}")]
     public Task<IActionResult> Solicitar(Guid propuestaId, [FromQuery, Required] string unidad,
         Solicitud datos, CancellationToken cancellationToken)
@@ -38,6 +56,8 @@ public sealed class SolicitudesReabastoController(ISender mediador, IConfigurati
     public async Task<IActionResult> Consultar(string folio, [FromQuery, Required] string unidad, CancellationToken cancellationToken)
     {
         if (!UnidadValida(unidad)) return BadRequest("La unidad no corresponde a la base configurada.");
+        var materiales = await mediador.Send(new ConsultarMateriales(folio), cancellationToken);
+        if (materiales.HasValue) return Ok(materiales.Value);
         var ficha = await mediador.Send(new ConsultarSeguimientoReabasto(folio), cancellationToken);
         return ficha is null ? NotFound() : Ok(ficha);
     }

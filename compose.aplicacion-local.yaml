@@ -12,6 +12,7 @@ services:
       AccesoLocal__TrabajoSocialTemporal: "${ALMACEN_TS_TEMPORAL:-false}"
       AccesoLocal__PisoTemporal: "${ALMACEN_PISO_TEMPORAL:-false}"
       Seguridad__Url: "${ALMACEN_SEGURIDAD_URL:-}"
+      Reabasto__EscenarioSimulado: ${ALMACEN_REABASTO_ESCENARIO:-TOTAL}
       Inventario__UnidadMedica: UNIDAD-PRUEBA
       ConnectionStrings__AlmacenEscritura: 'Host=principal;Port=5432;Database=${ALMACEN_BASE_APLICACION:?Selecciona la base de pruebas};Username=almacen_escritor;Password="${ALMACEN_ESCRITOR_PASSWORD}"'
       ConnectionStrings__AlmacenLectura: 'Host=replica;Port=5432;Database=${ALMACEN_BASE_APLICACION:?Selecciona la base de pruebas};Username=almacen_lector;Password="${ALMACEN_LECTOR_PASSWORD}"'

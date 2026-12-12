@@ -6,6 +6,17 @@ namespace TAIH_Almacen.Api.Infraestructura.PostgreSql.Escritura;
 
 public sealed class EscrituraReabasto(NpgsqlDataSource principal) : IEscrituraReabasto
 {
+    public async Task<string> Enviar(EnviarMateriales solicitud, CancellationToken cancellationToken)
+    {
+        await using var cmd = principal.CreateCommand("SELECT almacen.enviar_reabasto_materiales(@op,@usuario,@escenario,@pedido)");
+        cmd.Parameters.AddWithValue("op", solicitud.Operacion);
+        cmd.Parameters.AddWithValue("usuario", solicitud.Usuario);
+        cmd.Parameters.AddWithValue("escenario", solicitud.Escenario);
+        cmd.Parameters.AddWithValue("pedido", NpgsqlDbType.Jsonb, System.Text.Json.JsonSerializer.Serialize(
+            solicitud.Partidas, System.Text.Json.JsonSerializerOptions.Web));
+        return (string)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
     public async Task<string> Solicitar(SolicitarReabasto solicitud, CancellationToken cancellationToken)
     {
         await using var cmd = principal.CreateCommand("SELECT almacen.solicitar_reabasto(@propuesta,@canal,@limite,@usuario)");

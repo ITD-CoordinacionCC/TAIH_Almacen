@@ -49,7 +49,7 @@ try:
     files = [ROOT / "infra/postgres/v2/esquema.sql",
              *sorted(migrations.glob("00[3-9]_*.sql")),
              *sorted(migrations.glob("01[0-9]_*.sql")),
-             *sorted(migrations.glob("02[0-6]_*.sql"))]
+             *sorted(migrations.glob("02[0-7]_*.sql"))]
     for file in files:
         source_sql(source, file.read_text(encoding="utf-8-sig"))
         if file.name == 'esquema.sql':

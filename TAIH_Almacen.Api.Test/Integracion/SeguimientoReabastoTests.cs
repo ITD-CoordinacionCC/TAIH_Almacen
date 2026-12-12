@@ -118,6 +118,64 @@ public sealed class SeguimientoReabastoTests
             Assert.Equal(0m,(await Esperar("CANCELADA")).Recibida);
             Assert.Equal(HttpStatusCode.Conflict,(await Responder(parcial)).StatusCode);
 
+            // Verificar el nuevo contrato junto al recorrido histórico y usar CU-04 para todas las entradas.
+            await Sql("""
+                INSERT INTO almacen.articulo(id,clave,nombre,categoria_id,unidad_medida,punto_reorden,stock_maximo)
+                SELECT gen_random_uuid(),@clave||'X','Segundo material',id,'PZA',10,20 FROM almacen.categoria WHERE clave='CURACION';
+                """);
+            PartidaReabasto[] materiales = [new(clave, 8), new(clave+"X", 6)];
+            var enviar = $"{solicitudes}/materiales/{Guid.NewGuid()}{unidad}";
+            var solicitudesSimultaneas = await Task.WhenAll(cliente.PutAsJsonAsync(enviar,materiales),cliente.PutAsJsonAsync(enviar,materiales));
+            var nuevosFolios = await Task.WhenAll(solicitudesSimultaneas.Select(async r =>
+                (await r.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("folio").GetString()));
+            Assert.Equal(nuevosFolios[0],nuevosFolios[1]);
+            Assert.Equal(HttpStatusCode.Conflict,(await cliente.PutAsJsonAsync(enviar,materiales.Take(1))).StatusCode);
+            folio=nuevosFolios[0]!;
+            Assert.Equal("CONFIRMADA",await Estado());
+            Assert.Equal(8m,await Saldo());
+            await Recibir(2,clave+"T");
+            Assert.Equal("RECEPCION_PARCIAL",await Estado());
+            Assert.Equal(10m,await Saldo());
+
+            await Sql("UPDATE almacen.existencia SET cantidad=8 WHERE articulo_id=@id");
+            async Task<string> Simular(string escenario) => (string)(await Sql(
+                "SELECT almacen.enviar_reabasto_materiales(gen_random_uuid(),@id,@folio,jsonb_build_array("+
+                "jsonb_build_object('clave',@clave,'cantidad',8),jsonb_build_object('clave',@clave||'X','cantidad',6)))",escenario))!;
+            Task<object?> Estado() => Sql("SELECT estado FROM almacen.seguimiento_materiales WHERE folio=@folio",folio);
+            folio=await Simular("RECHAZO");
+            Assert.Equal("RECHAZADA",await Estado());
+            await Recibir(1,clave+"R",false);
+            Assert.Equal(8m,await Saldo());
+            folio=await Simular("PARCIAL");
+            Assert.Equal("CONFIRMACION_PARCIAL",await Estado());
+            Assert.Equal(7m,await Sql("SELECT sum((p->>'confirmada')::numeric) FROM almacen.seguimiento_materiales CROSS JOIN jsonb_array_elements(partidas) p WHERE folio=@folio",folio));
+            await Recibir(5,clave+"E",false);
+            await Recibir(3,clave+"P");
+            Assert.Equal(11m,await Saldo());
+            await Recibir(2,clave+"F",false);
+            Assert.Equal(11m,await Saldo());
+
+            await Recibir(1,clave+"G");
+            var articuloDos=(Guid)(await Sql("SELECT id FROM almacen.articulo WHERE clave=@clave||'X'"))!;
+            await Recibir(3,clave+"H",articulo:articuloDos);
+            Assert.Equal("RECIBIDA",await Estado());
+            using var esperaReplica = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (true)
+            {
+                using var respuesta = await cliente.GetAsync($"{solicitudes}/{folio}{unidad}",esperaReplica.Token);
+                if (respuesta.IsSuccessStatusCode)
+                {
+                    var json=await respuesta.Content.ReadFromJsonAsync<JsonElement>(esperaReplica.Token);
+                    if (json.GetProperty("estado").GetString()=="RECIBIDA")
+                    {
+                        Assert.Equal("CONFIRMACION_PARCIAL",json.GetProperty("respuesta").GetString());
+                        Assert.All(json.GetProperty("partidas").EnumerateArray(),p => Assert.Equal(0m,p.GetProperty("pendiente").GetDecimal()));
+                        break;
+                    }
+                }
+                await Task.Delay(75,esperaReplica.Token);
+            }
+
             Task<HttpResponseMessage> Responder(SolicitudesReabastoController.Respuesta respuesta, Guid? operacionId = null) =>
                 cliente.PutAsJsonAsync($"{ruta}/respuestas/{operacionId ?? Guid.NewGuid()}{unidad}",respuesta);
             Task<object?> Saldo() => Sql("SELECT sum(cantidad) FROM almacen.existencia WHERE articulo_id=@id");
@@ -137,17 +195,23 @@ public sealed class SeguimientoReabastoTests
                 }
             }
 
-            async Task Recibir(decimal cantidad,string comprobante)
+            async Task Recibir(decimal cantidad,string comprobante,bool permitida=true,Guid? articulo=null)
             {
                 var registro = new DatosRecepcion(comprobante,id,comprobante,folio,null,
-                    [new(id,null,null,cantidad,"CORRECTA",id,null,false)]);
+                    [new(articulo??id,null,null,cantidad,"CORRECTA",id,null,false)]);
                 using var alta = await cliente.PostAsJsonAsync("/api/recepciones",registro);
                 var recibo = await alta.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
                 string recepcion = "/api/recepciones/"+recibo.GetProperty("id").GetGuid();
                 var validacion = new DatosValidacionRecepcion([new(recibo.GetProperty("partidas")[0].GetGuid(),cantidad,0,0,null,null)]);
                 (await cliente.PostAsJsonAsync(recepcion+"/validacion",validacion)).EnsureSuccessStatusCode();
                 var confirmacion = new DatosConfirmacionRecepcion(Guid.NewGuid());
-                (await cliente.PostAsJsonAsync(recepcion+"/confirmacion",confirmacion)).EnsureSuccessStatusCode();
+                var resultado=await cliente.PostAsJsonAsync(recepcion+"/confirmacion",confirmacion);
+                if (!permitida)
+                {
+                    Assert.Equal(HttpStatusCode.Conflict,resultado.StatusCode);
+                    return;
+                }
+                resultado.EnsureSuccessStatusCode();
                 (await cliente.PostAsJsonAsync(recepcion+"/confirmacion",confirmacion)).EnsureSuccessStatusCode();
             }
         }
@@ -157,7 +221,7 @@ public sealed class SeguimientoReabastoTests
                 DELETE FROM almacen.outbox_evento WHERE agregado_id IN (SELECT id FROM almacen.requisicion_compra WHERE generada_por=@id);
                 DELETE FROM almacen.respuesta_reabasto WHERE usuario=@id;
                 DELETE FROM almacen.solicitud_reabasto WHERE propuesta_id IN (SELECT alerta_id FROM almacen.propuesta_reposicion WHERE articulo_id=@id);
-                DELETE FROM almacen.requisicion_compra_detalle WHERE articulo_id=@id;
+                DELETE FROM almacen.requisicion_compra_detalle WHERE requisicion_id IN (SELECT id FROM almacen.requisicion_compra WHERE generada_por=@id);
                 DELETE FROM almacen.requisicion_compra WHERE generada_por=@id;
                 DELETE FROM almacen.outbox_evento WHERE agregado_tipo='ALERTA_OPERATIVA'
                     AND agregado_id IN (SELECT id FROM almacen.alerta_operativa WHERE creada_por=@id);
@@ -166,13 +230,13 @@ public sealed class SeguimientoReabastoTests
                 DELETE FROM almacen.alerta_inventario WHERE articulo_id=@id;
                 DELETE FROM almacen.recepcion_confirmacion_movimiento WHERE recepcion_id IN (SELECT id FROM almacen.recepcion WHERE recibido_por=@id);
                 DELETE FROM almacen.recepcion_confirmacion WHERE confirmado_por=@id;
-                DELETE FROM almacen.movimiento WHERE articulo_id=@id;
-                DELETE FROM almacen.recepcion_detalle WHERE articulo_id=@id;
+                DELETE FROM almacen.movimiento WHERE articulo_id IN (SELECT id FROM almacen.articulo WHERE id=@id OR clave=@clave||'X');
+                DELETE FROM almacen.recepcion_detalle WHERE articulo_id IN (SELECT id FROM almacen.articulo WHERE id=@id OR clave=@clave||'X');
                 DELETE FROM almacen.recepcion WHERE recibido_por=@id;
                 DELETE FROM almacen.proveedor WHERE id=@id;
-                DELETE FROM almacen.existencia WHERE articulo_id=@id;
+                DELETE FROM almacen.existencia WHERE articulo_id IN (SELECT id FROM almacen.articulo WHERE id=@id OR clave=@clave||'X');
                 DELETE FROM almacen.ubicacion WHERE id=@id;
-                DELETE FROM almacen.articulo WHERE id=@id;
+                DELETE FROM almacen.articulo WHERE id=@id OR clave=@clave||'X';
                 """);
         }
 
