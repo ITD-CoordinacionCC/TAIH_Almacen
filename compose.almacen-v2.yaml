@@ -16,18 +16,42 @@ services:
       - ./infra/postgres/v2/inicializar.sh:/docker-entrypoint-initdb.d/10-almacen.sh:ro
       - ./infra/postgres/v2/esquema.sql:/opt/almacen/esquema.sql:ro
       - ./infra/postgres/v2/roles.sql:/opt/almacen/roles.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/004_apertura_kardex.sql:/docker-entrypoint-initdb.d/11-apertura-kardex.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/005_desabasto.sql:/docker-entrypoint-initdb.d/12-desabasto.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/006_seguimiento_reabasto.sql:/docker-entrypoint-initdb.d/13-seguimiento-reabasto.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/007_alertas_operativas.sql:/docker-entrypoint-initdb.d/14-alertas-operativas.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/008_bitacora.sql:/docker-entrypoint-initdb.d/15-bitacora.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/009_contingencia.sql:/docker-entrypoint-initdb.d/16-contingencia.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/010_consumo_previsto.sql:/docker-entrypoint-initdb.d/17-consumo-previsto.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/011_capacidad_integraciones.sql:/docker-entrypoint-initdb.d/18-capacidad-integraciones.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/012_demanda_historica.sql:/docker-entrypoint-initdb.d/19-demanda-historica.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/013_deficit_capacidad.sql:/docker-entrypoint-initdb.d/20-deficit-capacidad.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/018_alertas_urgencias.sql:/docker-entrypoint-initdb.d/21-alertas-urgencias.sql:ro
-      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/027_reabasto_partidas.sql:/docker-entrypoint-initdb.d/40-reabasto-partidas.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/003_recepcion_v2.sql:/docker-entrypoint-initdb.d/11-003_recepcion_v2.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/004_apertura_kardex.sql:/docker-entrypoint-initdb.d/12-004_apertura_kardex.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/004_importacion_transferencia.sql:/docker-entrypoint-initdb.d/13-004_importacion_transferencia.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/005_desabasto.sql:/docker-entrypoint-initdb.d/14-005_desabasto.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/005_faltante_transferencia.sql:/docker-entrypoint-initdb.d/15-005_faltante_transferencia.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/006_reubicar.sql:/docker-entrypoint-initdb.d/16-006_reubicar.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/006_seguimiento_reabasto.sql:/docker-entrypoint-initdb.d/17-006_seguimiento_reabasto.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/007_alertas_operativas.sql:/docker-entrypoint-initdb.d/18-007_alertas_operativas.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/007_inspeccion_resguardo.sql:/docker-entrypoint-initdb.d/19-007_inspeccion_resguardo.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/008_bitacora.sql:/docker-entrypoint-initdb.d/20-008_bitacora.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/008_cuarentena.sql:/docker-entrypoint-initdb.d/21-008_cuarentena.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/009_caducidad.sql:/docker-entrypoint-initdb.d/22-009_caducidad.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/009_contingencia.sql:/docker-entrypoint-initdb.d/23-009_contingencia.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/010_consumo_previsto.sql:/docker-entrypoint-initdb.d/24-010_consumo_previsto.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/010_tramites_caducidad.sql:/docker-entrypoint-initdb.d/25-010_tramites_caducidad.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/011_capacidad_integraciones.sql:/docker-entrypoint-initdb.d/26-011_capacidad_integraciones.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/011_plan_inventario_fisico.sql:/docker-entrypoint-initdb.d/27-011_plan_inventario_fisico.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/012_captura_inventario.sql:/docker-entrypoint-initdb.d/28-012_captura_inventario.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/012_demanda_historica.sql:/docker-entrypoint-initdb.d/29-012_demanda_historica.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/013_deficit_capacidad.sql:/docker-entrypoint-initdb.d/30-013_deficit_capacidad.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/013_investigacion_conteo.sql:/docker-entrypoint-initdb.d/31-013_investigacion_conteo.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/014_cierre_inventario.sql:/docker-entrypoint-initdb.d/32-014_cierre_inventario.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/015_origenes_recepcion.sql:/docker-entrypoint-initdb.d/33-015_origenes_recepcion.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/016_excepciones_entrega.sql:/docker-entrypoint-initdb.d/34-016_excepciones_entrega.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/017_integracion_transferencias_retiros.sql:/docker-entrypoint-initdb.d/35-017_integracion_transferencias_retiros.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/018_alertas_urgencias.sql:/docker-entrypoint-initdb.d/36-018_alertas_urgencias.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/018_bitacora_operativa.sql:/docker-entrypoint-initdb.d/37-018_bitacora_operativa.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/019_sustitucion_insumos.sql:/docker-entrypoint-initdb.d/38-019_sustitucion_insumos.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/020_cierre_faltantes.sql:/docker-entrypoint-initdb.d/39-020_cierre_faltantes.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/021_requisicion_por_empaque.sql:/docker-entrypoint-initdb.d/40-021_requisicion_por_empaque.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/022_estado_ubicaciones.sql:/docker-entrypoint-initdb.d/41-022_estado_ubicaciones.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/023_configuracion_ubicaciones.sql:/docker-entrypoint-initdb.d/42-023_configuracion_ubicaciones.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/024_reportes_mantenimiento_piso.sql:/docker-entrypoint-initdb.d/43-024_reportes_mantenimiento_piso.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/025_prestamos_equipo.sql:/docker-entrypoint-initdb.d/44-025_prestamos_equipo.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/026_revision_equipos_devueltos.sql:/docker-entrypoint-initdb.d/45-026_revision_equipos_devueltos.sql:ro
+      - ./TAIH_Almacen.Api.Infraestructura/PostgreSql/Migraciones/027_reabasto_partidas.sql:/docker-entrypoint-initdb.d/46-027_reabasto_partidas.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "almacen_admin", "-d", "hsp_almacen"]
       interval: 3s
