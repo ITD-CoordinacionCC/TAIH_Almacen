@@ -515,10 +515,12 @@ public sealed class RecepcionSurtimientoHttpTests
         Assert.Equal(200m, partidaComprobante.GetProperty("cantidadSurtida").GetDecimal());
         var detalle = partidaComprobante.GetProperty("partidaSalidaId").GetGuid();
         var acuse = new DatosAcuseSalida([new(detalle, 199, 1, "Empaque danado")]);
-        async Task<HttpResponseMessage> Acusar(Guid ambito)
+        async Task<HttpResponseMessage> Acusar(Guid ambito, bool servicio = true)
         {
             using var peticion = new HttpRequestMessage(HttpMethod.Post, $"/api/salidas/{salida.Folio}/acuse");
             peticion.Headers.Add("X-Area-Prueba", ambito.ToString());
+            if (servicio)
+                peticion.Headers.Add("X-Servicio-Acuse-Prueba", "urg-backend");
             peticion.Content = JsonContent.Create(acuse);
             return await cliente.SendAsync(peticion);
         }
@@ -530,7 +532,7 @@ public sealed class RecepcionSurtimientoHttpTests
         var confirmacion = await acuseInicial.Content.ReadFromJsonAsync<ResultadoAcuse>();
         Assert.Equal(199m, confirmacion!.Aceptada);
         Assert.Equal(1m, confirmacion.Rechazada);
-        using var acuseRepetido = await Acusar(area);
+        using var acuseRepetido = await Acusar(area, servicio: false);
         acuseRepetido.EnsureSuccessStatusCode();
         Assert.Equal(confirmacion, await acuseRepetido.Content.ReadFromJsonAsync<ResultadoAcuse>());
 
@@ -825,7 +827,11 @@ public sealed class RecepcionSurtimientoHttpTests
                 "almacen.solicitudes.crear","almacen.solicitudes.autorizar","almacen.solicitudes.cerrar-faltante","almacen.mermas.reportar","almacen.mermas.autorizar","almacen.mermas.disponer","almacen.catalogo.leer","almacen.solicitudes.devolver"};
             var usuario = Guid.TryParse(Request.Headers["X-Usuario-Prueba"].ToString(), out var actor)
                 ? actor : Usuario;
-            var claims=permisos.Select(p=>new Claim("permiso",p)).Append(new Claim(ClaimTypes.NameIdentifier,usuario.ToString()));
+            var claims = permisos.Select(p => new Claim("permiso", p));
+            claims = Request.Headers["X-Servicio-Acuse-Prueba"].ToString() == "urg-backend"
+                ? claims.Concat([new("rol", "SERVICIO"), new("sub", "urg-backend"),
+                    new("almacen_solicitante", usuario.ToString())])
+                : claims.Append(new Claim(ClaimTypes.NameIdentifier, usuario.ToString()));
             if (Guid.TryParse(Request.Headers["X-Area-Prueba"].ToString(), out var area))
                 claims = claims.Append(new Claim("area_id", area.ToString()));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims,Scheme.Name)),Scheme.Name)));

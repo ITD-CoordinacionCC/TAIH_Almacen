@@ -17,6 +17,8 @@ public sealed class AcusesSalidasController(ISender mediador) : ControllerBase
     public async Task<IActionResult> Confirmar(string folioSalida, DatosAcuseSalida datos, CancellationToken ct)
     {
         var usuario = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (User.HasClaim("rol", "SERVICIO"))
+            usuario = User.FindFirstValue("almacen_solicitante");
         if (!Guid.TryParse(usuario, out var receptor) || receptor == Guid.Empty)
             return Unauthorized();
         if (!Guid.TryParse(User.FindFirstValue("area_id"), out var area) || area == Guid.Empty)
