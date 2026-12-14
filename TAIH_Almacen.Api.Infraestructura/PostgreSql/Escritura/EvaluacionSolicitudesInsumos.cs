@@ -48,7 +48,7 @@ public sealed class EvaluacionSolicitudesInsumos(NpgsqlDataSource principal) : I
                 return new(EstadoEvaluacionSolicitud.Invalida,
                     Observacion: "Debe evaluar exactamente las partidas solicitadas.");
             var observacion = PoliticaAutorizacionSolicitud.Validar(decisiones.Select(p =>
-                new CantidadPartidaEvaluada(partidas[p.Clave].Solicitada, p.CantidadAutorizada, p.Motivo)).ToArray());
+                new CantidadPartidaEvaluada(partidas[p.Clave].Solicitada, p.CantidadAutorizada, p.Motivo, partidas[p.Clave].UnidadBase)).ToArray());
             if (observacion is not null)
                 return new(EstadoEvaluacionSolicitud.Invalida,
                     Observacion: observacion);
@@ -115,21 +115,21 @@ public sealed class EvaluacionSolicitudesInsumos(NpgsqlDataSource principal) : I
         return new(EstadoEvaluacionSolicitud.Aplicada, comando.SolicitudId, folio);
     }
 
-    private static async Task<Dictionary<string, (Guid Id, decimal Solicitada)>> LeerPartidas(
+    private static async Task<Dictionary<string, (Guid Id, decimal Solicitada, string UnidadBase)>> LeerPartidas(
         NpgsqlConnection conexion, NpgsqlTransaction transaccion, Guid solicitudId,
         CancellationToken cancelacion)
     {
         await using var buscar = new NpgsqlCommand("""
-            SELECT d.id, a.clave, d.cantidad_solicitada
+            SELECT d.id, a.clave, d.cantidad_solicitada, a.unidad_base
             FROM almacen.requisicion_detalle d
             JOIN almacen.articulo a ON a.id = d.articulo_id
             WHERE d.requisicion_id = @id FOR UPDATE OF d
             """, conexion, transaccion);
         buscar.Parameters.AddWithValue("id", solicitudId);
-        var partidas = new Dictionary<string, (Guid, decimal)>(StringComparer.Ordinal);
+        var partidas = new Dictionary<string, (Guid, decimal, string)>(StringComparer.Ordinal);
         await using var filas = await buscar.ExecuteReaderAsync(cancelacion);
         while (await filas.ReadAsync(cancelacion))
-            partidas.Add(filas.GetString(1), (filas.GetGuid(0), filas.GetDecimal(2)));
+            partidas.Add(filas.GetString(1), (filas.GetGuid(0), filas.GetDecimal(2), filas.GetString(3)));
         return partidas;
     }
 }

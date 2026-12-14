@@ -71,7 +71,7 @@
    tr.append(articulo);const pedida=nodo('td',numero.format(p.solicitada));pedida.className='numero';tr.append(pedida);
    const autorizada=document.createElement('td');autorizada.className='numero';
    if(s.estado==='SOLICITADA'&&window.almacenPuede?.('EvaluacionesSolicitudes','PATCH')){
-    const input=document.createElement('input');input.type='number';input.min=0;input.max=p.solicitada;input.step='0.01';input.value=p.solicitada;input.required=true;input.dataset.clave=p.clave;input.setAttribute('aria-label','Cantidad autorizada de '+(p.nombre??p.clave));autorizada.append(input);
+    const input=document.createElement('input');input.type='number';input.min=0;input.max=p.solicitada;input.step=p.unidadBase?.toUpperCase()==='PZA'?'1':'0.01';input.value=p.solicitada;input.required=true;input.dataset.clave=p.clave;input.setAttribute('aria-label','Cantidad autorizada de '+(p.nombre??p.clave));autorizada.append(input);
    }else autorizada.textContent=numero.format(p.aprobada??0);
    tr.append(autorizada);
    for(const v of [p.despachada,p.entregada,s.estado==='SOLICITADA'?null:p.pendiente]){const td=nodo('td',v==null?'Por autorizar':numero.format(v));td.className='numero';tr.append(td);}
